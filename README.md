@@ -1,6 +1,6 @@
 # Blunder Lab made by Claude
 
-**Current version: 2.1.1**
+**Current version: 2.1.2**
 
 Chess game review and training for chess.com players. Runs as a Chrome extension on a computer and as a web app on iPhone, iPad or any browser.
 
@@ -70,3 +70,6 @@ Chess game review and training for chess.com players. Runs as a Chrome extension
 - Reviews, puzzle progress, repertoire and settings sync between devices through a private GitHub gist
 
 Setup for phones and syncing is in `PHONE-AND-SYNC.txt`. Open-source parts and their licences are in `LICENSES.txt`.
+
+**Tests**
+- `node --test tests/*.test.mjs` (Node 18 or newer): sync reading and error handling, and the background auto-review timing

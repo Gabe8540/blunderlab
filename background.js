@@ -16,10 +16,16 @@ function schedule() { chrome.alarms.get('poll', a => { if (!a) chrome.alarms.cre
 chrome.runtime.onInstalled.addListener(schedule);
 chrome.runtime.onStartup.addListener(schedule);
 schedule();
+// Open a tab for this game? Not while one opened for it in the last 10 minutes may still be working, and at most 3 times.
+const RETRY_MS = 10 * 60000, MAX_TRIES = 3;
+function shouldOpen(auto, end, now) {
+  if (!auto || auto.end !== end) return true;
+  return auto.tries < MAX_TRIES && now - auto.at >= RETRY_MS;
+}
 chrome.alarms.onAlarm.addListener(async function (alarm) {
   if (alarm.name !== 'poll') return;
   try { await chrome.runtime.sendMessage({ type: 'blunderlab-ping' }); return; } catch (e) { /* no Blunder Lab tab is open */ }
-  const d = await chrome.storage.local.get(['settings', 'lastEnd']), s = d.settings || {};
+  const d = await chrome.storage.local.get(['settings', 'lastEnd', 'autoOpen']), s = d.settings || {};
   const user = (s.user || '').trim().toLowerCase();
   if (s.auto === false || !d.lastEnd || !user) return;
   try {
@@ -28,9 +34,12 @@ chrome.alarms.onAlarm.addListener(async function (alarm) {
     if (!r.ok) return;
     const games = ((await r.json()).games || []).filter(g => !g.rules || g.rules === 'chess');
     const newest = games.reduce((a, g) => Math.max(a, (g.end_time || 0) * 1000), 0);
-    if (newest > d.lastEnd) {
-      await chrome.storage.local.set({ lastEnd: newest }); // so the same game never opens a second tab
-      chrome.tabs.create({ url: chrome.runtime.getURL('app.html') + '#auto', active: false });
+    if (newest > d.lastEnd && shouldOpen(d.autoOpen, newest, Date.now())) {
+      // lastEnd is only moved by Blunder Lab itself once it has loaded the game. Here we just note that a tab was
+      // opened for it, so it isn't opened again every minute; if the tab fails or is closed first, it is tried again later.
+      await chrome.tabs.create({ url: chrome.runtime.getURL('app.html') + '#auto', active: false });
+      const a = d.autoOpen && d.autoOpen.end === newest ? d.autoOpen : { end: newest, tries: 0 };
+      await chrome.storage.local.set({ autoOpen: { end: newest, at: Date.now(), tries: a.tries + 1 } });
     }
   } catch (e) { /* offline: try again next minute */ }
 });

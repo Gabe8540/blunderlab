@@ -3,6 +3,14 @@
 const API = 'https://api.github.com';
 export const GIST_NAME = 'Blunder Lab sync';
 
+// A sync file that is damaged or missing its content. Sync stops so nothing on this device or in the gist is overwritten.
+export class SyncDataError extends Error {
+  constructor(file, why) {
+    super('Sync stopped: “' + file + '” in your sync gist ' + why + '. Nothing was changed on this device or on GitHub. Fix or delete that file in the gist, then press Sync now.');
+    this.name = 'SyncDataError'; this.file = file;
+  }
+}
+
 export class Gist {
   constructor(token) { this.token = token; this.etag = ''; }
   async req(path, opts) {
@@ -31,6 +39,8 @@ export class Gist {
     return made.json.id;
   }
   // Every file, parsed. Returns null when nothing changed since the last read.
+  // A file that can't be downloaded or isn't valid JSON stops the whole read with an error naming it: the ETag is
+  // left alone, so the next sync reads everything again, and nothing is merged or written over in the meantime.
   async read(id) {
     const r = await this.req('/gists/' + id, this.etag ? { headers: { 'If-None-Match': this.etag } } : {});
     if (r.same) return null;
@@ -38,8 +48,14 @@ export class Gist {
     for (const name in r.json.files) {
       const f = r.json.files[name];
       let text = f.content;
-      if (f.truncated) { try { text = await (await fetch(f.raw_url, { cache: 'no-store' })).text(); } catch (e) { throw new Error('Could not download ' + name + ' from GitHub.'); } }
-      try { out[name] = JSON.parse(text || '{}'); } catch (e) { out[name] = {}; }
+      if (f.truncated) {
+        let res;
+        try { res = await fetch(f.raw_url, { cache: 'no-store' }); } catch (e) { throw new SyncDataError(name, 'could not be downloaded from GitHub'); }
+        if (!res.ok) throw new SyncDataError(name, 'could not be downloaded from GitHub (' + res.status + ')');
+        try { text = await res.text(); } catch (e) { throw new SyncDataError(name, 'could not be downloaded from GitHub'); }
+      }
+      if (typeof text !== 'string' || !text.trim()) throw new SyncDataError(name, 'is empty');
+      try { out[name] = JSON.parse(text); } catch (e) { throw new SyncDataError(name, 'is not valid JSON (' + e.message + ')'); }
     }
     this.etag = r.etag;
     return out;
