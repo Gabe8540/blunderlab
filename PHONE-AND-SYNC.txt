@@ -20,8 +20,10 @@ A. MAKE THE ACCOUNT AND PUT THE APP ONLINE (on your computer)
 B. MAKE THE SYNC TOKEN (on your computer)
 1. On github.com click your picture, then Settings, Developer settings,
    Personal access tokens, Tokens (classic).
-2. "Generate new token (classic)". Note: Blunder Lab. Expiration: No expiration.
-   Tick ONLY the box called gist. Press Generate.
+2. "Generate new token (classic)". Note: Blunder Lab. Expiration: 90 days or
+   1 year (not "No expiration"). Tick ONLY the box called gist. Press Generate.
+   When it runs out, sync says GitHub did not accept the token: make a new one
+   the same way and paste it on each device.
 3. Copy the token (it starts with ghp_). You only see it once, so keep a copy
    somewhere safe, such as your password manager.
    The token can only read and write your gists, nothing else on your account.

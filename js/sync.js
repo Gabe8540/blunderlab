@@ -11,6 +11,11 @@ export class SyncDataError extends Error {
   }
 }
 
+// A large gist file is downloaded from its raw address. Only GitHub's own gist file host is trusted for that.
+export function isGistRaw(url) {
+  try { const u = new URL(url); return u.protocol === 'https:' && u.origin === 'https://gist.githubusercontent.com'; } catch (e) { return false; }
+}
+
 export class Gist {
   constructor(token) { this.token = token; this.etag = ''; }
   async req(path, opts) {
@@ -29,7 +34,7 @@ export class Gist {
   }
   // The id of the user's Blunder Lab gist; makes it the first time.
   async find() {
-    for (let page = 1; page <= 3; page++) {
+    for (let page = 1; page <= 100; page++) { // every page, so someone with many gists does not get a second sync gist
       const list = (await this.req('/gists?per_page=100&page=' + page)).json;
       const g = list.find(x => x.description === GIST_NAME);
       if (g) return g.id;
@@ -49,6 +54,7 @@ export class Gist {
       const f = r.json.files[name];
       let text = f.content;
       if (f.truncated) {
+        if (!isGistRaw(f.raw_url)) throw new SyncDataError(name, 'has a download address that is not on GitHub');
         let res;
         try { res = await fetch(f.raw_url, { cache: 'no-store' }); } catch (e) { throw new SyncDataError(name, 'could not be downloaded from GitHub'); }
         if (!res.ok) throw new SyncDataError(name, 'could not be downloaded from GitHub (' + res.status + ')');
@@ -117,7 +123,7 @@ function mergeAc(a, b) {
   return { done: Object.assign({}, a.done, b.done), viz: more(a.viz, b.viz), nota: more(a.nota, b.nota), days };
 }
 // One month of reviews: { gameId: { g: game, rv: review } }. The deeper review wins; at equal depth, the later one.
-export const mergeMonth = (a, b) => pickMap(a, b, (x, y) => (x.rv.depth || 0) > (y.rv.depth || 0) || ((x.rv.depth || 0) === (y.rv.depth || 0) && (x.rv.at || 0) > (y.rv.at || 0)));
+export const mergeMonth = (a, b) => pickMap(a, b, (x, y) => !!(x && x.rv) && (!(y && y.rv) || (x.rv.depth || 0) > (y.rv.depth || 0) || ((x.rv.depth || 0) === (y.rv.depth || 0) && (x.rv.at || 0) > (y.rv.at || 0))));
 export function monthKey(t) { const d = new Date(t || 0); return 'rv-' + d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '.json'; }
 // A review as it travels: the long engine lines are cut short to keep the files small.
 export function slim(rv) {

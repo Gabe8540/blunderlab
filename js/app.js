@@ -5,7 +5,7 @@ import * as R from './review.js';
 import { Board } from './board.js';
 import * as T from './trainer.js';
 import { CORE, ideaFor } from './courses.js';
-import { store, isExt, touch } from './platform.js';
+import { store, isExt, touch, isChessApi } from './platform.js';
 import * as Y from './sync.js';
 import * as A from './academy.js';
 
@@ -56,6 +56,7 @@ const savePuzzles = () => { touchSync(); return store.set({ puzzles: S.puzzles }
 
 function jsonp(url) {
   return new Promise((res, rej) => {
+    if (!isChessApi(url)) { rej(new Error('not chess.com')); return; } // a script tag runs whatever it loads: only chess.com's API
     const cb = 'blcb' + Date.now() + Math.floor(Math.random() * 1e4), s = document.createElement('script');
     const done = () => { try { delete window[cb]; } catch (e) { window[cb] = undefined; } s.remove(); };
     window[cb] = d => { done(); res(d); };
@@ -66,6 +67,7 @@ function jsonp(url) {
   });
 }
 async function getJSON(url, who) {
+  if (!isChessApi(url)) throw new Error('chess.com sent an address that is not on its own site. Try again later.');
   let r;
   try { r = await fetch(url, { credentials: 'omit' }); }
   catch (e) {
@@ -410,7 +412,7 @@ function gamesHTML() {
   const lim = S.gmore || 30;
   h += '<div class="games">' + shown.slice(0, lim).map(g => {
     const rv = S.reviews[g.id];
-    return '<button class="game" data-game="' + esc(g.id) + '"><span class="res ' + g.result + '">' + g.result.charAt(0).toUpperCase() + '</span>' +
+    return '<button class="game" data-game="' + esc(g.id) + '"><span class="res ' + g.result + '">' + (g.result || '?').charAt(0).toUpperCase() + '</span>' +
       '<span class="gmain"><b><span class="dot ' + g.color + '"></span>vs ' + esc(g.opponent || '?') + ' <span class="muted">' + esc((g.color === 'w' ? g.br : g.wr) || '') + '</span>' + ccTag(g.id) + '</b>' +
       '<span class="muted">' + esc((g.v960 ? [GCAT[gcat(g)] + ' ' + tcLabel(g.pgn), when(g.end)] : [g.opening || 'Unknown opening', [g.bot || g.computer ? GCAT[gcat(g)] : g.timeClass, g.bot ? '' : tcLabel(g.pgn)].filter(Boolean).join(' '), when(g.end)]).filter(Boolean).join(' · ')) + '</span></span>' +
       '<span class="gacc">' + (rv ? accOf(g, rv, g.color) + '%' + (gameRating(g, rv, g.color) ? '<i>' + gameRating(g, rv, g.color).rating + '</i>' : '') : '<span class="pill">Review</span>') + '</span></button>';
@@ -438,7 +440,7 @@ function ccFit() {
     const o = S.calib[id], g = findGame(id), rv = S.reviews[id];
     if (!g || !rv) continue;
     for (const c of ['w', 'b']) {
-      if (o['a' + c] && rv.acc[c] != null) accP.push([rv.acc[c], o['a' + c]]);
+      if (o['a' + c] != null && rv.acc[c] != null) accP.push([rv.acc[c], o['a' + c]]);
       const raw = o[c] ? rawGameRating(g, rv, c) : null;
       if (raw) grP.push([raw.rating, o[c]]);
       if (o['c' + c] && rv.colors) cls.push({ recs: rv.recs, colors: rv.colors, c, want: o['c' + c] });
@@ -463,7 +465,7 @@ function ccFit() {
 const clampR = (v, lo, hi, step) => +Math.max(lo, Math.min(hi, Math.round(v / step) * step)).toFixed(step < 1 ? 1 : 0);
 function ownAcc(rv, c) { return rv.acc[c] == null ? null : clampR(ccFit().acc(rv.acc[c]), 0, 100, 0.1); }
 // The accuracy shown for a side: chess.com's own number when you entered it, otherwise ours, tuned toward theirs.
-function accOf(meta, rv, c) { const typed = (S.calib[meta.id] || {})['a' + c]; return typed || ownAcc(rv, c); }
+function accOf(meta, rv, c) { const typed = (S.calib[meta.id] || {})['a' + c]; return typed != null ? typed : ownAcc(rv, c); }
 function ownRating(meta, rv, c) { const g = rawGameRating(meta, rv, c); if (g) g.rating = clampR(ccFit().gr(g.rating), 100, 3300, 10); return g; }
 function gameRating(meta, rv, c) {
   const g = ownRating(meta, rv, c), typed = (S.calib[meta.id] || {})[c];
@@ -527,7 +529,7 @@ function coverageHTML() {
   for (const id in S.calib) {
     const o = S.calib[id], g = findGame(id);
     if (!g || !S.reviews[id]) continue;
-    for (const c of ['w', 'b']) { const r = c === 'w' ? g.wr : g.br; if (!r || !(o['a' + c] || o[c])) continue; const k = Math.floor(r / step) * step; B[k] = (B[k] || 0) + 1; }
+    for (const c of ['w', 'b']) { const r = c === 'w' ? g.wr : g.br; if (!r || !(o['a' + c] != null || o[c])) continue; const k = Math.floor(r / step) * step; B[k] = (B[k] || 0) + 1; }
   }
   const me = myElo(), lo = Math.max(0, Math.floor((me - 600) / step) * step), hi = Math.floor((me + 800) / step) * step, rows = [];
   for (let k = Math.min(lo, ...Object.keys(B).map(Number)); k <= Math.max(hi, ...Object.keys(B).map(Number)); k += step) rows.push([k, B[k] || 0]);
@@ -556,7 +558,7 @@ async function saveEdit() {
   if (d) { h.Date = d[1] + '.' + d[2] + '.' + d[3]; h.UTCDate = h.Date; m.end = new Date(+d[1], +d[2] - 1, +d[3], 12).getTime(); }
   m.pgn = setHeaders(m.pgn, h);
   const res = (/\[Result "([^"]+)"\]/.exec(m.pgn) || [])[1];
-  m.result = res === '1/2-1/2' ? 'draw' : res === '1-0' || res === '0-1' ? ((res === '1-0') === w ? 'win' : 'loss') : color !== was && m.result !== 'draw' ? (m.result === 'win' ? 'loss' : 'win') : m.result;
+  m.result = res === '1/2-1/2' ? 'draw' : res === '1-0' || res === '0-1' ? ((res === '1-0') === w ? 'win' : 'loss') : color !== was && (m.result === 'win' || m.result === 'loss') ? (m.result === 'win' ? 'loss' : 'win') : m.result;
   Object.assign(m, { white: h.White, black: h.Black, wr: w ? mye : oe, br: w ? oe : mye, color, opponent: opp, computer: !m.bot && $('#edKind').value === 'computer', edited: Date.now() });
   const sets = { games: S.games };
   try { S.cur.game = R.readGame(m.pgn); } catch (e) { /* the moves did not change */ }
@@ -830,7 +832,7 @@ function insightsBody() {
   const exp = o => (o.en ? '<small>exp ' + H.pc(o.exp / o.en) + '%</small>' : '');
   const sect = (title, rows) => (rows.length ? '<h3>' + title + '</h3><div class="card">' + rows.join('') + '</div>' : '');
   const TCN = { bullet: 'Bullet', blitz: 'Blitz', rapid: 'Rapid', daily: 'Daily', chess960: 'Chess960', daily960: 'Daily 960' };
-  h += sect('Results (all games)', [row('As White', H.color.w), row('As Black', H.color.b)].concat(Object.entries(H.tc).sort((a, b) => b[1].n - a[1].n).map(([k, o]) => row(TCN[k] || k, o))));
+  h += sect('Results (all games)', [row('As White', H.color.w), row('As Black', H.color.b)].concat(Object.entries(H.tc).sort((a, b) => b[1].n - a[1].n).map(([k, o]) => row(esc(TCN[k] || k), o))));
   h += sect('By opponent rating', [['lower', 'Lower rated (100+ below)'], ['even', 'Within 100'], ['higher', 'Higher rated (100+ above)']].filter(([k]) => H.gap[k]).map(([k, l]) => row(l, H.gap[k], exp(H.gap[k]))));
   const howList = (m, n) => Object.entries(m).sort((a, b) => b[1] - a[1]).map(([k, v]) => esc(H.HOW[k] || k) + ' ' + pct(v, n) + '%').join(' · ') || '–';
   h += '<h3>How your games end</h3><div class="card"><p><b>Wins</b> by ' + howList(H.winHow, H.total.win) + '</p><p><b>Losses</b> by ' + howList(H.lossHow, H.total.loss) + '</p>' + (H.total.draw ? '<p><b>Draws</b> by ' + howList(H.drawHow, H.total.draw) + '</p>' : '') + '</div>';
@@ -1191,7 +1193,7 @@ function botHTML() {
     '<label>Opponent<select id="botLvl">' + [[-200, 'Easier'], [0, 'My level'], [200, 'Harder'], [400, 'Much harder']].map(x => opt(x[0], b.lvl, x[1] + ' (' + Math.max(400, Math.round((me + x[0]) / 50) * 50) + ')')).join('') + opt('me', b.lvl, 'Plays like me') + '</select></label></div>' +
     (b.lvl === 'me' ? meProfileHTML() : '') +
     '<div class="row"><button class="btn" data-act="botStart">Start the game</button></div></div>' +
-    (past.length ? '<h3>Your games against it</h3><div class="games">' + past.map(g => { const rv = S.reviews[g.id]; return '<button class="game" data-game="' + esc(g.id) + '"><span class="res ' + g.result + '">' + g.result.charAt(0).toUpperCase() + '</span><span class="gmain"><b><span class="dot ' + g.color + '"></span>vs ' + esc(g.opponent) + '</b><span class="muted">' + esc([g.opening || 'Unknown opening', when(g.end)].join(' · ')) + '</span></span><span class="gacc">' + (rv ? accOf(g, rv, g.color) + '%' : '<span class="muted">Review</span>') + '</span></button>'; }).join('') + '</div>' : '');
+    (past.length ? '<h3>Your games against it</h3><div class="games">' + past.map(g => { const rv = S.reviews[g.id]; return '<button class="game" data-game="' + esc(g.id) + '"><span class="res ' + g.result + '">' + (g.result || '?').charAt(0).toUpperCase() + '</span><span class="gmain"><b><span class="dot ' + g.color + '"></span>vs ' + esc(g.opponent) + '</b><span class="muted">' + esc([g.opening || 'Unknown opening', when(g.end)].join(' · ')) + '</span></span><span class="gacc">' + (rv ? accOf(g, rv, g.color) + '%' : '<span class="muted">Review</span>') + '</span></button>'; }).join('') + '</div>' : '');
 }
 function finishBot(z, won, lost) {
   if (z.sans.length < 4 || z.botMeta) return; // nothing worth keeping
@@ -1500,7 +1502,7 @@ let gist = null, syncTimer = null, remoteCache = null;
 function touchSync() { if (!S.sync.token) return; clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, 8000); }
 const madeOnly = () => { const o = {}; for (const k in S.puzzles) if (S.puzzles[k].made) o[k] = S.puzzles[k]; return o; }; // made-up puzzles stay on the device that made them
 const localState = () => ({ ac: S.ac, user: { v: S.settings.user, t: S.settings.userT || 0 }, puzzles: (() => { const o = {}; for (const k in S.puzzles) if (!S.puzzles[k].made) o[k] = S.puzzles[k]; return o; })(), goals: S.goals, act: S.act, daily: S.daily, train: S.trainGames, opProg: S.opProg, rep: S.rep, calib: S.calib, endProg: S.endProg, pasted: S.games.filter(g => g.pasted) });
-const betterRv = (x, y) => (x.depth || 0) > (y.depth || 0) || ((x.depth || 0) === (y.depth || 0) && (x.at || 0) > (y.at || 0));
+const betterRv = (x, y) => !!x && (!y || (x.depth || 0) > (y.depth || 0) || ((x.depth || 0) === (y.depth || 0) && (x.at || 0) > (y.at || 0)));
 async function syncNow() {
   if (!S.sync.token || S.sync.busy) return;
   S.sync.busy = true; S.sync.error = ''; paintSync();
@@ -1558,7 +1560,7 @@ function syncHTML() {
   if (!y.token) return '<p>Keeps your reviews, puzzle progress, repertoire and settings the same on every device: this computer, your laptop, your iPhone and your iPad. The data goes into a private gist on your own GitHub account.</p>' +
     '<label>GitHub token<input id="syncTok" type="password" autocomplete="off" spellcheck="false" placeholder="paste the token here"></label>' +
     '<div class="row"><button class="btn" data-act="syncOn">Turn on sync</button></div>' +
-    '<details class="help"><summary>How to get a token</summary><ol><li>Sign in at github.com.</li><li>Open Settings, then Developer settings, then Personal access tokens, then Tokens (classic).</li><li>Generate new token (classic). Name it Blunder Lab, set “No expiration”, and tick only <b>gist</b>.</li><li>Copy the token and paste it here. Paste the same token on each device.</li></ol></details>';
+    '<details class="help"><summary>How to get a token</summary><ol><li>Sign in at github.com.</li><li>Open Settings, then Developer settings, then Personal access tokens, then Tokens (classic).</li><li>Generate new token (classic). Name it Blunder Lab, set an expiration (a year at most), and tick only <b>gist</b>. When it runs out, make a new one the same way and paste it on each device.</li><li>Copy the token and paste it here. Paste the same token on each device.</li></ol></details>';
   return '<p>' + (y.error ? '<b>Sync problem:</b> ' + esc(y.error) : y.busy ? 'Syncing…' : y.last ? 'On. Last synced at ' + new Date(y.last).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '.' : 'On. Waiting for the first sync.') + '</p>' +
     '<div class="row"><button class="btn ghost" data-act="syncGo"' + (y.busy ? ' disabled' : '') + '>Sync now</button><button class="btn ghost" data-act="syncOff">Turn off on this device</button></div>';
 }
@@ -1714,7 +1716,7 @@ function botPickHTML(nameId, eloId, myId, dateId) {
 // Sets PGN header tags, replacing ones already there.
 function setHeaders(pgn, h) {
   let s = pgn;
-  for (const k in h) { const line = '[' + k + ' "' + String(h[k]).replace(/"/g, "'") + '"]', re = new RegExp('^\\s*\\[' + k + '\\s+"[^"]*"\\]\\s*$', 'm'); s = re.test(s) ? s.replace(re, line) : line + '\n' + (/^\s*\[/.test(s) ? s : '\n' + s); }
+  for (const k in h) { const line = '[' + k + ' "' + String(h[k]).replace(/[\r\n]+/g, ' ').replace(/"/g, "'") + '"]', re = new RegExp('^\\s*\\[' + k + '\\s+"[^"]*"\\]\\s*$', 'm'); s = re.test(s) ? s.replace(re, () => line) : line + '\n' + (/^\s*\[/.test(s) ? s : '\n' + s); }
   return s;
 }
 // Shows the bot fields for a game against a computer, filled in from the pasted PGN where it says.
@@ -1842,7 +1844,7 @@ function scoutHTML() {
   if (!sc.hist.length) return h + '<p class="empty">' + esc(sc.user) + ' has no recent standard games.</p>';
   const tot = { n: 0, w: 0, d: 0, l: 0 }, last = {};
   sc.hist.forEach(x => { tot.n++; tot[x.res === 'win' ? 'w' : x.res === 'draw' ? 'd' : 'l']++; if (x.rated && x.r && !last[x.tc]) last[x.tc] = x.r; });
-  h += '<div class="card"><div class="lbl">' + sc.hist.length + ' recent games</div><h3 class="big">' + esc(sc.user) + '</h3><p>' + Object.keys(last).map(k => k + ' ' + last[k]).join(' · ') + '</p>' +
+  h += '<div class="card"><div class="lbl">' + sc.hist.length + ' recent games</div><h3 class="big">' + esc(sc.user) + '</h3><p>' + Object.keys(last).map(k => esc(k) + ' ' + esc(last[k])).join(' · ') + '</p>' +
     '<div class="orow"><span>All games</span>' + wldBar(tot) + '<span class="muted">' + T.score(tot) + '%</span></div>' +
     '<div class="row"><button class="btn" data-act="scPlay" data-side="b">Play them as White</button><button class="btn ghost" data-act="scPlay" data-side="w">Play them as Black</button></div></div>';
   const tw = T.buildTree(sc.hist, 'w', ''), tb = T.buildTree(sc.hist, 'b', '');
@@ -2046,10 +2048,10 @@ document.addEventListener('click', async e => {
     const day = /^(\d{4})\.(\d{2})\.(\d{2})$/.exec(hd.UTCDate || hd.Date || ''), tm = /^(\d{2}):(\d{2})/.exec(hd.EndTime || hd.UTCTime || '');
     const end = day ? (tm ? Date.UTC(+day[1], +day[2] - 1, +day[3], +tm[1], +tm[2]) : new Date(+day[1], +day[2] - 1, +day[3], 12).getTime()) : Date.now();
     const meta = { id: 'p' + Date.now().toString(36), pasted: true, url: '', pgn, white: hd.White || 'White', black: hd.Black || 'Black', wr: hd.WhiteElo || '', br: hd.BlackElo || '', color: side,
-      result: hd.Result === '1/2-1/2' ? 'draw' : (hd.Result === '1-0') === (side === 'w') ? 'win' : 'loss', opponent: side === 'w' ? hd.Black || 'Black' : hd.White || 'White', timeClass: '', end: Math.min(end, Date.now()), opening: game.v960 ? 'Chess960' : '',
+      result: hd.Result === '1/2-1/2' ? 'draw' : hd.Result === '1-0' || hd.Result === '0-1' ? ((hd.Result === '1-0') === (side === 'w') ? 'win' : 'loss') : '', opponent: side === 'w' ? hd.Black || 'Black' : hd.White || 'White', timeClass: '', end: Math.min(end, Date.now()), opening: game.v960 ? 'Chess960' : '',
       v960: !!game.v960, computer: $('#pasteKind').value === 'computer' };
     if (!game.v960) for (const p of game.plies.slice(0, 40)) { const n = S.book.names[R.bookKey(p.after)]; if (n) meta.opening = n; }
-    S.games.unshift(meta); S.games.sort((a, b) => b.end - a.end); await store.set({ games: S.games }); $('#pasteBox').hidden = true; openGame(meta);
+    S.games.unshift(meta); S.games.sort((a, b) => b.end - a.end); await store.set({ games: S.games }); touchSync(); $('#pasteBox').hidden = true; openGame(meta);
   }
   else if (act === 'exitLine') exitLine();
   else if (act === 'lineBest' || act === 'lineNext') {
@@ -2096,7 +2098,12 @@ document.addEventListener('click', async e => {
     const link = $('#tgLink').value, m = /game\/(?:(live|daily)\/)?(\d+)/.exec(link) || /^\s*(\d{3,})\s*$/.exec(link), u = ($('#tgUser').value || '').trim() || (/[?&]username=([^&#\s]+)/.exec(link) || [])[1] || '';
     if (/game\/computer\//.test(link)) { S.error = 'chess.com does not share games against its bots. Use “Paste a PGN” below instead.'; renderStatus(); }
     else if (!m) { S.error = 'That does not look like a chess.com game link.'; renderStatus(); }
-    else addGameById(m[2] || m[1], m[2] ? m[1] : '', { train: true, user: decodeURIComponent(u) });
+    else {
+      let user = null;
+      try { user = decodeURIComponent(u); } catch (err) { /* a broken %-sequence in the link */ }
+      if (user == null) { S.error = 'The username in that link could not be read. Type the username in the box instead.'; renderStatus(); }
+      else addGameById(m[2] || m[1], m[2] ? m[1] : '', { train: true, user });
+    }
   }
   else if (act === 'tgPaste') {
     const pgn = R.cleanPgn($('#tgPgn').value.trim());
@@ -2105,7 +2112,7 @@ document.addEventListener('click', async e => {
     let opening = game.v960 ? 'Chess960' : '';
     if (!game.v960) for (const p of game.plies.slice(0, 40)) { const n = S.book.names[R.bookKey(p.after)]; if (n) opening = n; }
     addTraining({ id: 't:p' + Date.now().toString(36), url: '', pgn, white: hd.White || 'White', black: hd.Black || 'Black', wr: hd.WhiteElo || '', br: hd.BlackElo || '', color: 'w',
-      result: res === '1/2-1/2' ? 'draw' : res === '1-0' ? 'win' : 'loss', opponent: hd.Black || 'Black', timeClass: '', end: day ? new Date(+day[1], +day[2] - 1, +day[3], 12).getTime() : Date.now(), opening, v960: !!game.v960 });
+      result: res === '1/2-1/2' ? 'draw' : res === '1-0' ? 'win' : res === '0-1' ? 'loss' : '', opponent: hd.Black || 'Black', timeClass: '', end: day ? new Date(+day[1], +day[2] - 1, +day[3], 12).getTime() : Date.now(), opening, v960: !!game.v960 });
   }
   else if (act === 'tgOpen') { const g = findGame(a.dataset.id); if (g) { S.ccOpen = true; openGame(g); } }
   else if (act === 'tgDel') {

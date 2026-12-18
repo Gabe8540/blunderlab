@@ -38,3 +38,8 @@ function webStore() {
 }
 export const store = isExt ? chrome.storage.local : webStore();
 export const touch = typeof matchMedia !== 'undefined' && matchMedia('(pointer:coarse)').matches;
+// True only for an https address on chess.com's public API. Every chess.com read goes through this check, so an
+// address from a reply (the month list) can never point the app, or its script-callback fallback, somewhere else.
+export function isChessApi(url) {
+  try { const u = new URL(url); return u.protocol === 'https:' && u.origin === 'https://api.chess.com' && !u.username && !u.password; } catch (e) { return false; }
+}

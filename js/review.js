@@ -234,7 +234,7 @@ export const outcome = code => (code === 'win' ? 'win' : DRAWS.has(code) ? 'draw
 /* games: [{ id, color, result: 'win'|'loss'|'draw', opening, timeClass }], reviews: { id: { recs, plies meta } } */
 export function insights(games, reviews) {
   const rec = () => ({ n: 0, win: 0, draw: 0, loss: 0 });
-  const add = (o, g) => { o.n++; o[g.result]++; };
+  const add = (o, g) => { o.n++; if (g.result in o) o[g.result]++; }; // a pasted game with no result counts as played only
   const total = rec(), byColor = { w: rec(), b: rec() }, openings = {};
   for (const g of games) {
     add(total, g); add(byColor[g.color], g);
@@ -250,7 +250,7 @@ export function insights(games, reviews) {
     if (!rv) continue;
     reviewed++; accSum += rv.acc[g.color] || 0;
     rv.recs.forEach((r, i) => {
-      if (rv.colors[i] !== g.color) return;
+      if (!rv.colors || rv.colors[i] !== g.color) return;
       moves++; classes[r.cls]++;
       const bad = r.cls === 'mistake' || r.cls === 'blunder' || r.cls === 'miss';
       const ph = phases[r.phase] || phases.middlegame;

@@ -189,8 +189,8 @@ export function vizItem(games, lvl) {
     const at = 6 + rnd(h.length - n - 6), start = h[at].after, seq = h.slice(at + 1, at + 1 + n);
     return item(start, seq, g);
   }
-  const c = new Chess(); // no games: a few sensible random moves from the start
-  for (let i = 0; i < 8; i++) { const ms = c.moves(); c.move(pick(ms)); }
+  let c; // no games: a few sensible random moves from the start, again if they happen to end the game
+  do { c = new Chess(); for (let i = 0; i < 8 && !c.isGameOver(); i++) c.move(pick(c.moves())); } while (c.isGameOver());
   const start = c.fen(), seq = [];
   for (let i = 0; i < n && !c.isGameOver(); i++) { const m = c.move(pick(c.moves())); seq.push(m); }
   return item(start, seq, null);

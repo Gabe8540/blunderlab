@@ -29,10 +29,15 @@ chrome.alarms.onAlarm.addListener(async function (alarm) {
   const user = (s.user || '').trim().toLowerCase();
   if (s.auto === false || !d.lastEnd || !user) return;
   try {
-    const now = new Date();
-    const r = await fetch('https://api.chess.com/pub/player/' + encodeURIComponent(user) + '/games/' + now.getUTCFullYear() + '/' + String(now.getUTCMonth() + 1).padStart(2, '0'), { credentials: 'omit' });
-    if (!r.ok) return;
-    const games = ((await r.json()).games || []).filter(g => !g.rules || g.rules === 'chess');
+    const now = new Date(), month = t => 'https://api.chess.com/pub/player/' + encodeURIComponent(user) + '/games/' + t.getUTCFullYear() + '/' + String(t.getUTCMonth() + 1).padStart(2, '0');
+    const urls = [month(now)];
+    if (now.getUTCDate() <= 1) urls.push(month(new Date(now.getTime() - 2 * 864e5))); // a game that ended late on the last day sits in last month
+    let games = [];
+    for (const url of urls) {
+      const r = await fetch(url, { credentials: 'omit' });
+      if (r.ok) games = games.concat((await r.json()).games || []);
+    }
+    games = games.filter(g => !g.rules || g.rules === 'chess' || g.rules === 'chess960');
     const newest = games.reduce((a, g) => Math.max(a, (g.end_time || 0) * 1000), 0);
     if (newest > d.lastEnd && shouldOpen(d.autoOpen, newest, Date.now())) {
       // lastEnd is only moved by Blunder Lab itself once it has loaded the game. Here we just note that a tab was
