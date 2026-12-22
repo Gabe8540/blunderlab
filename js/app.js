@@ -8,6 +8,7 @@ import { CORE, ideaFor } from './courses.js';
 import { store, isExt, touch, isChessApi } from './platform.js';
 import * as Y from './sync.js';
 import * as A from './academy.js';
+import * as X from './extras.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -27,6 +28,8 @@ const S = {
   rep: { t: 0, list: [] }, calib: {}, endProg: {}, scout: null, pzTheme: '', pzMaking: null, pzMsg: '',
   trainGames: [], // other players' games, hidden everywhere but the tuning (removed ones stay as { id, removed })
   goals: { t: 0 }, act: {}, explain: '', drillMsg: '', daily: { day: '', t: 0, list: [], res: {} },
+  pos: {}, rush: { n: 0, t: 0 }, // positions you set up to practise; your best puzzle rush
+  ver: '', newVer: '',
   sync: { token: '', gist: '', last: 0, error: '', busy: false }
 };
 let bg, live, liveToken = 0, cancelBatch = false;
@@ -41,6 +44,7 @@ async function loadAll() {
   S.hist = d.hist || []; S.histMonths = d.histMonths || []; S.histUser = d.histUser || ''; S.opProg = d.opProg || {};
   S.rep = d.rep || { t: 0, list: [] }; S.calib = d.calib || {}; S.endProg = d.endProg || {};
   S.trainGames = d.trainGames || []; if (d.ac) S.ac = d.ac;
+  S.pos = d.pos || {}; S.rush = d.rush || { n: 0, t: 0 };
   S.goals = d.goals || { t: 0 }; S.act = d.act || {}; if (d.daily && d.daily.list) S.daily = d.daily;
   if ((d.histV || 1) < 3) S.histMonths = []; // older records lack the opponent's name or how the game ended: read the months again once
   S.sync.token = d.syncToken || ''; S.sync.gist = d.syncGist || '';
@@ -269,6 +273,7 @@ async function openGame(meta, ply) {
 
 function shown() { // { fen, last, whiteToMove }
   if (S.puzzle && !S.line) return { fen: S.puzzle.fen || S.puzzle.p.fen, last: S.puzzle.last || null };
+  if (S.train && S.train.mode === 'setup') return { fen: setupFen(S.train), last: null };
   if (S.train && !S.line) return { fen: S.train.blind ? '8/8/8/8/8/8/8/8 w - - 0 1' : S.train.c.fen(), last: S.train.last };
   if (S.line) { const m = S.line.step ? S.line.moves[S.line.step - 1] : null; return { fen: m ? m.fen : S.line.base, last: m ? [m.from, m.to] : null }; }
   if (!S.cur) return { fen: new Chess().fen(), last: null };
@@ -317,7 +322,7 @@ function renderBoard() {
   const z = S.train;
   if (z && !S.line) { if (z.arrow) arrows.push({ from: z.arrow.from, to: z.arrow.to, kind: 'line' }); if (z.tried && !z.done) arrows.push({ from: z.tried.slice(0, 2), to: z.tried.slice(2, 4), kind: 'bad' }); }
   const movable = S.line ? null : S.puzzle ? (S.puzzle.state === 'ask' || S.puzzle.state === 'wrong' ? S.puzzle.p.color : null) : z ? (myTurn(z) ? z.color : null) : null;
-  const dz = z && !S.line && (z.mode === 'viz' || z.mode === 'nota') ? z : null;
+  const dz = z && !S.line && (z.mode === 'viz' || z.mode === 'nota' || z.mode === 'setup') ? z : null;
   board.render({ fen: v.fen, flipped: S.flipped, last: v.last, arrows, badge, movable: dz ? (dz.kind === 'read' && dz.state === 'ask' ? dz.color : null) : movable, tap: !!(dz && dz.tap), nocoord: !!(dz && dz.nocoord), marks: dz ? dz.marks : null });
 }
 function renderBar() {
@@ -399,7 +404,7 @@ function gamesHTML() {
   if (S.gcat && !cats[S.gcat]) S.gcat = '';
   const shown = S.games.filter(g => !S.gcat || gcat(g) === S.gcat), un = shown.filter(g => !S.reviews[g.id]);
   const userBox = '<label class="grow">chess.com username<input id="user" value="' + esc(S.settings.user) + '" placeholder="your username" autocomplete="off" autocapitalize="off" spellcheck="false"></label>';
-  let h = '<div class="card top">' + (S.settings.user ? '' : '<p><b>Welcome.</b> Enter your chess.com username to load your games. Already use Blunder Lab on another device? <button class="link" data-act="goSettings">Set up sync</button> to bring everything over.</p><div class="row">' + userBox + '</div>') +
+  let h = (S.newVer ? '<div class="card"><p><b>Version ' + esc(S.newVer) + ' of Blunder Lab is out.</b> <button class="link" data-act="goSettings">How to update</button></p></div>' : '') + '<div class="card top">' + (S.settings.user ? '' : '<p><b>Welcome.</b> Enter your chess.com username to load your games. Already use Blunder Lab on another device? <button class="link" data-act="goSettings">Set up sync</button> to bring everything over.</p><div class="row">' + userBox + '</div>') +
     '<div class="row acts"><button class="btn" data-act="load">' + (S.games.length ? '↻ Update games' : 'Load my games') + '</button>' + (un.length ? '<button class="btn ghost" data-act="batch">Review all' + (S.gcat ? ' ' + GCAT[S.gcat].toLowerCase() : '') + ' (' + un.length + ')</button>' : '') +
     '<button class="btn ghost" data-act="paste">＋ Paste PGN</button><button class="btn ghost" data-act="addLink">＋ Add by link</button></div>' +
     '<div id="linkBox" hidden><div class="row"><label class="grow">chess.com game link<input id="gameLink" placeholder="chess.com/game/live/…" autocomplete="off" autocapitalize="off" spellcheck="false"></label><button class="btn" data-act="addLinkGo">Add it</button></div></div>' +
@@ -409,23 +414,30 @@ function gamesHTML() {
   if (!S.games.length) return h + '<p class="empty">No games loaded yet.' + (S.settings.user ? ' Press “Load my games”.' : '') + '</p>';
   const keys = Object.keys(GCAT).filter(k => cats[k]);
   if (keys.length > 1) h += '<div class="seg chips gcats scrollx"><button data-act="gcat" data-v="" aria-pressed="' + !S.gcat + '">All <span class="muted">' + S.games.length + '</span></button>' + keys.map(k => '<button data-act="gcat" data-v="' + k + '" aria-pressed="' + (S.gcat === k) + '">' + GCAT[k] + ' <span class="muted">' + cats[k] + '</span></button>').join('') + '</div>';
+  h += '<div class="row gfind"><input id="gq" type="search" class="grow" value="' + esc(S.gq || '') + '" placeholder="Search by opponent or opening" aria-label="Search your games" autocomplete="off" autocapitalize="off" spellcheck="false"><select id="gres" aria-label="Result">' +
+    [['', 'All results'], ['win', 'Wins'], ['draw', 'Draws'], ['loss', 'Losses'], ['todo', 'Not reviewed']].map(o => '<option value="' + o[0] + '"' + ((S.gres || '') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></div>';
+  return h + '<div id="glist">' + gameListHTML() + '</div>';
+}
+function gameListHTML() {
+  const q = (S.gq || '').trim().toLowerCase(), res = S.gres || '';
+  const shown = S.games.filter(g => (!S.gcat || gcat(g) === S.gcat) && (!res || (res === 'todo' ? !S.reviews[g.id] : g.result === res)) && (!q || ((g.opponent || '') + ' ' + (g.opening || '')).toLowerCase().includes(q)));
+  if (!shown.length) return '<p class="empty">No games match.</p>';
   const lim = S.gmore || 30;
-  h += '<div class="games">' + shown.slice(0, lim).map(g => {
+  return '<div class="games">' + shown.slice(0, lim).map(g => {
     const rv = S.reviews[g.id];
     return '<button class="game" data-game="' + esc(g.id) + '"><span class="res ' + g.result + '">' + (g.result || '?').charAt(0).toUpperCase() + '</span>' +
       '<span class="gmain"><b><span class="dot ' + g.color + '"></span>vs ' + esc(g.opponent || '?') + ' <span class="muted">' + esc((g.color === 'w' ? g.br : g.wr) || '') + '</span>' + ccTag(g.id) + '</b>' +
       '<span class="muted">' + esc((g.v960 ? [GCAT[gcat(g)] + ' ' + tcLabel(g.pgn), when(g.end)] : [g.opening || 'Unknown opening', [g.bot || g.computer ? GCAT[gcat(g)] : g.timeClass, g.bot ? '' : tcLabel(g.pgn)].filter(Boolean).join(' '), when(g.end)]).filter(Boolean).join(' · ')) + '</span></span>' +
       '<span class="gacc">' + (rv ? accOf(g, rv, g.color) + '%' + (gameRating(g, rv, g.color) ? '<i>' + gameRating(g, rv, g.color).rating + '</i>' : '') : '<span class="pill">Review</span>') + '</span></button>';
   }).join('') + '</div>' + (shown.length > lim ? '<div class="row center"><button class="btn ghost" data-act="gmore">Show more (' + (shown.length - lim) + ' left)</button></div>' : '');
-  return h;
 }
 /* Settings: who you are, how deep the engine looks, syncing devices and the hidden training games. */
 function settingsHTML() {
-  return '<h3>Account</h3><div class="card"><div class="row"><label class="grow">chess.com username<input id="user" value="' + esc(S.settings.user) + '" placeholder="your username" autocomplete="off" autocapitalize="off" spellcheck="false"></label>' +
+  return updateHTML() + '<h3>Account</h3><div class="card"><div class="row"><label class="grow">chess.com username<input id="user" value="' + esc(S.settings.user) + '" placeholder="your username" autocomplete="off" autocapitalize="off" spellcheck="false"></label>' +
     '<label>Review depth<select id="depth">' + [['quick', 'Quick'], ['standard', 'Standard'], ['deep', 'Deep (slow)']].map(o => '<option value="' + o[0] + '"' + (S.settings.depth === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label></div>' +
     '<label class="chk"><input type="checkbox" id="autoOn"' + (S.settings.auto !== false ? ' checked' : '') + '> Review new games automatically when they finish</label>' +
     '<div class="row"><button class="btn ghost" data-act="load">↻ Load my games again</button></div></div>' +
-    '<h3>Sync between devices</h3><div class="card" id="syncCard">' + syncHTML() + '</div>' + trainHTML();
+    '<h3>Sync between devices</h3><div class="card" id="syncCard">' + syncHTML() + '</div>' + backupHTML() + trainHTML() + '<p class="muted">Blunder Lab ' + esc(S.ver) + '</p>';
 }
 
 // The level each side played at in this game. Worked out from the stored review, so old reviews get it too.
@@ -458,7 +470,7 @@ function ccFit() {
   }
   // how far off the estimates are, each pair judged by a fit learned without it
   const fitA = P => R.fitLocal(P, 8), fitG = P => R.fitLocal(P, 250); // tuned by level: accuracy within ~8 points, game rating within ~250
-  const check = (P, fit) => { if (P.length < 2) return null; let was = 0, now = 0; P.forEach((p, i) => { const f = fit(P.filter((q, j) => j !== i)); was += Math.abs(p[1] - p[0]); now += Math.abs(p[1] - f(p[0])); }); return { was: was / P.length, now: now / P.length }; };
+  const check = (P, fit) => { if (P.length < 2) return null; let was = 0, now = 0; const a = [], b = []; P.forEach((p, i) => { const f = fit(P.filter((q, j) => j !== i)); a.push(Math.abs(p[1] - p[0])); b.push(Math.abs(p[1] - f(p[0]))); was += a[i]; now += b[i]; }); return { was: was / P.length, now: now / P.length, each: now > was ? a : b }; };
   const err = { acc: check(accP, fitA), gr: check(grP, fitG) }, use = (P, e, fit) => (e && e.now > e.was ? x => x : fit(P)); // a fit that does worse than none is not used
   return S._fit = { acc: use(accP, err.acc, fitA), gr: use(grP, err.gr, fitG), k, n: { acc: accP.length, gr: grP.length, cls: cls.length }, err };
 }
@@ -466,7 +478,7 @@ const clampR = (v, lo, hi, step) => +Math.max(lo, Math.min(hi, Math.round(v / st
 function ownAcc(rv, c) { return rv.acc[c] == null ? null : clampR(ccFit().acc(rv.acc[c]), 0, 100, 0.1); }
 // The accuracy shown for a side: chess.com's own number when you entered it, otherwise ours, tuned toward theirs.
 function accOf(meta, rv, c) { const typed = (S.calib[meta.id] || {})['a' + c]; return typed != null ? typed : ownAcc(rv, c); }
-function ownRating(meta, rv, c) { const g = rawGameRating(meta, rv, c); if (g) g.rating = clampR(ccFit().gr(g.rating), 100, 3300, 10); return g; }
+function ownRating(meta, rv, c) { const g = rawGameRating(meta, rv, c); if (g) g.rating = clampR(ccFit().gr(g.rating), 100, 3300, 1); return g; }
 function gameRating(meta, rv, c) {
   const g = ownRating(meta, rv, c), typed = (S.calib[meta.id] || {})[c];
   if (g && typed) g.rating = typed; // a number you entered is shown as it is
@@ -520,7 +532,13 @@ function ccHTML() {
   let sum = games ? 'Tuned on ' + games + ' game' + (games === 1 ? '' : 's') + '.' : 'Nothing entered yet.';
   if (bits.length) sum += ' Checked against your entries, ' + bits.join(', and ') + '.';
   sum += F.n.cls >= 3 ? (F.k === 1 ? ' Move ratings already match chess.com’s counts.' : ' Move ratings are now ' + (F.k > 1 ? 'more forgiving' : 'stricter') + ' (bands ×' + F.k.toFixed(2) + ') to match chess.com’s counts.') : ' Move ratings start tuning once 3 sides have move counts (' + F.n.cls + ' so far).';
-  return h + '<p class="muted">' + sum + '</p>' + coverageHTML() + '</details>';
+  return h + '<p class="muted">' + sum + '</p>' + trackerHTML(e) + coverageHTML() + '</details>';
+}
+// How many of the entered numbers our own estimate lands close to, each judged without having seen that number.
+function trackerHTML(e) {
+  const row = (name, x, lim, unit) => (x ? '<tr><td>' + name + '</td>' + X.within(x.each, lim).map(o => '<td><b>' + Math.round(100 * o.n / x.each.length) + '%</b><span class="muted">within ' + o.l + unit + '</span></td>').join('') + '</tr>' : '');
+  const rows = row('Accuracy', e.acc, X.WITHIN.acc, '') + row('Game rating', e.gr, X.WITHIN.gr, '');
+  return rows ? '<h4>How close our estimates land</h4><table class="within">' + rows + '</table>' : '';
 }
 /* Which rating levels the calibration has games for, and which to add next. Each side of a game counts once,
    filed by that player's rating; a level wants at least 4 sides with accuracy and game rating entered. */
@@ -601,7 +619,8 @@ function commentHTML() {
     '<p>' + esc(R.explain(r, p, bestSan)) + '</p><div class="row">' +
     (canBest ? '<button class="btn small" data-act="lineBest">Show the best line</button>' : '') +
     (canNext ? '<button class="btn small ghost" data-act="lineNext">' + (r.loss >= 0.05 ? 'Show how it gets punished' : 'Show what comes next') + '</button>' : '') +
-    (['book', 'forced'].includes(r.cls) || S.explain === S.cur.meta.id + ':' + S.ply ? '' : '<button class="btn small ghost" data-act="explain">Explain this move</button>') + '</div>' + whyHTML() + '</div></div>';
+    (['book', 'forced'].includes(r.cls) || S.explain === S.cur.meta.id + ':' + S.ply ? '' : '<button class="btn small ghost" data-act="explain">Explain this move</button>') +
+    (canNext && !game.v960 && !new Chess(p.after).isGameOver() ? '<button class="btn small ghost" data-act="playHere">Play from here</button>' : '') + '</div>' + whyHTML() + '</div></div>';
 }
 function reviewHTML() {
   if (!S.cur) return '<p class="empty">Pick a game from the Games tab to review it.</p>';
@@ -642,6 +661,7 @@ function bumpAct(field) {
   store.set({ act: S.act });
 }
 async function gradeNow(p, correct) {
+  if (S.puzzle && S.puzzle.again) return; // looking at a rush miss again: only practice, your progress stays as it is
   if (S.puzzle && S.puzzle.daily) return gradeDaily(p, correct);
   const g = R.gradePuzzle(S.puzzles[p.id] || p, correct, Date.now());
   if (g.made) { const m = S.settings.made || (S.settings.made = { n: 0, right: 0 }); m.n++; if (correct) m.right++; saveSettings(); }
@@ -654,8 +674,9 @@ function puzzlesHTML() {
   const right = own.reduce((a, p) => a + (p.right || 0), 0) + made.right, tries = own.reduce((a, p) => a + (p.seen || 0), 0) + made.n;
   let h = '<div class="stats pzstats"><div><b>' + left.length + '</b><span>left from your games</span></div><div><b>' + (own.length - left.length) + '</b><span>finished</span></div><div><b>' + (tries ? Math.round(100 * right / tries) + '%' : '–') + '</b><span>right first time (' + tries + ' tries)</span></div></div>';
   const z = S.puzzle, tname = S.pzTheme ? R.THEMES[S.pzTheme].toLowerCase() : '';
+  if (z && z.rush) return rushHTML(z);
   if (!z) {
-    h += dailyHTML() + '<h3>From your games</h3>' + themeChips();
+    h += rushCard() + dailyHTML() + '<h3>From your games</h3>' + themeChips();
     if (S.pzMaking) return h + '<div class="card"><h3 class="big">Making a puzzle…</h3><p>' + (tname ? 'You have finished every “' + esc(tname) + '” puzzle from your games' : 'You have finished every puzzle from your games') + ', so Stockfish is playing out new positions to find one. This can take up to a minute.</p><div class="row"><button class="btn ghost" data-act="pzQuit">Stop</button></div></div>';
     const sel = leftPuzzles(S.pzTheme), mine = sel.filter(p => !p.made).length;
     return h + '<div class="card"><p>Each puzzle is a position where you went wrong. Get it right on the first attempt and it is finished for good. Miss it and it keeps coming back until you do. When a type runs out, Blunder Lab makes up new puzzles of that type.</p>' +
@@ -667,7 +688,7 @@ function puzzlesHTML() {
   if (z.state === 'ask') h += (p.made ? '<h3>' + (defend ? 'Find the move that holds' : 'Find the best move') + '</h3><p>' + (defend ? 'Only one move keeps you out of trouble here.' : 'One move is clearly better than the rest.') + '</p>' :
     '<h3>Find a better move</h3><p>Here you played <b>' + esc(p.played) + '</b>, ' + (/^[aeiou]/.test(p.cls) ? 'an ' : 'a ') + p.cls + '. What should you have played?</p>') + '<div class="row"><button class="btn ghost" data-act="pzShow">Show the answer</button></div>';
   else if (z.state === 'wrong') h += '<h3>Not that one</h3><p>' + esc(z.note || '') + ' Try again, or see the answer.</p><div class="row"><button class="btn ghost" data-act="pzShow">Show the answer</button></div>';
-  else h += '<h3>' + (z.state === 'right' ? (z.clean ? 'Correct' : 'Got it') : 'The answer') + '</h3><p>' + esc(z.note || '') + '</p><p class="muted">Theme: ' + R.THEMES[themeOf(p)] + ' · ' + (z.daily ? (z.clean ? 'Right first time.' : 'You can retry it from the daily card.') : z.clean ? 'Right first time, so this one is finished.' : 'It comes back until you get it first time.') + '</p>' +
+  else h += '<h3>' + (z.state === 'right' ? (z.clean ? 'Correct' : 'Got it') : 'The answer') + '</h3><p>' + esc(z.note || '') + '</p><p class="muted">Theme: ' + R.THEMES[themeOf(p)] + ' · ' + (z.again ? 'From your last puzzle rush.' : z.daily ? (z.clean ? 'Right first time.' : 'You can retry it from the daily card.') : z.clean ? 'Right first time, so this one is finished.' : 'It comes back until you get it first time.') + '</p>' +
     altsHTML(z) + '<div class="row"><button class="btn" data-act="pzNext">Next puzzle</button>' + (p.made ? '' : '<button class="btn ghost" data-act="pzGame">Open the game here</button>') + '</div>';
   return h + '</div><div class="row"><button class="link" data-act="pzQuit">Stop practising</button></div>';
 }
@@ -850,6 +871,7 @@ function insightsBody() {
 function renderPanel() {
   document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-current', String(b.dataset.tab === S.tab)));
   document.body.dataset.view = (S.tab === 'review' && S.cur) || S.puzzle || S.train || S.line ? 'board' : 'list'; // small screens hide the board on list pages
+  document.body.dataset.plain = String(!S.line && !!((S.train && S.train.mode === 'setup') || (S.puzzle && S.puzzle.rush))); // nothing to step through: phones drop those controls
   const p = $('#panel'), keep = p.scrollTop;
   p.innerHTML = S.tab === 'games' ? gamesHTML() : S.tab === 'review' ? reviewHTML() : S.tab === 'puzzles' ? puzzlesHTML() : S.tab === 'trainer' ? trainerHTML() : S.tab === 'settings' ? settingsHTML() : insightsHTML();
   p.scrollTop = keep;
@@ -873,6 +895,15 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const nameAt = fen => S.book.names[R.bookKey(fen)] || '';
 const inBook = fen => { const k = R.bookKey(fen); return !!S.book.names[k] || S.book.set.has(k); };
 function myElo() { for (let i = S.hist.length - 1; i >= 0; i--) if (S.hist[i].rated && S.hist[i].r) return S.hist[i].r; return 1200; }
+// The tree of your own games, kept until a game is added: with thousands of games it is too slow to rebuild on every redraw.
+const trees = new Map();
+function myTree(color, tc) {
+  const last = S.hist[S.hist.length - 1], key = S.histUser + ':' + S.hist.length + ':' + (last ? last.end : 0);
+  if (trees.key !== key) { trees.clear(); trees.key = key; }
+  const k = color + '|' + (tc || '');
+  if (!trees.has(k)) trees.set(k, T.buildTree(S.hist, color, tc));
+  return trees.get(k);
+}
 async function loadOpenings() {
   if (openList) return;
   try { openList = await (await fetch('data/openings.json')).json(); } catch (e) { openList = []; }
@@ -899,8 +930,8 @@ function endTrain(z) {
   const e = z.opt && z.opt.end;
   if (e) {
     const ok = e.goal === 'win' ? won : !lost, p = S.endProg[e.id] || { n: 0, ok: 0 };
-    p.n++; if (ok) p.ok++; S.endProg[e.id] = p; store.set({ endProg: S.endProg }); touchSync();
-    z.msg += ok ? (e.goal === 'win' ? ' You converted it.' : ' You held it.') : (e.goal === 'win' ? ' This was a winning position: try it again.' : ' This could be held: try it again.');
+    if (e.id) { p.n++; if (ok) p.ok++; S.endProg[e.id] = p; store.set({ endProg: S.endProg }); touchSync(); }
+    z.msg += ok ? (e.goal === 'win' ? ' You converted it.' : ' You held it.') : (e.own ? ' Not the result you were after: try it again.' : e.goal === 'win' ? ' This was a winning position: try it again.' : ' This could be held: try it again.');
     z.fb = { cls: ok ? 'best' : 'miss', text: ok ? 'Goal reached.' : 'Goal missed.' };
   }
   if (z.opt && z.opt.bot) { finishBot(z, won, lost); z.opp = z.botMeta ? (z.sans.length >= 10 ? 'The game is saved and being reviewed.' : 'The game is saved on the Games tab.') : ''; }
@@ -914,7 +945,7 @@ function startSpar(color, sans, opt) {
   const z = newSession('spar', color);
   z.opt = opt = opt || {};
   if (opt.fen) { z.c = new Chess(opt.fen); const p = opt.fen.split(' '); z.from = (+p[5] - 1) * 2 + (p[1] === 'b' ? 1 : 0); }
-  z.tree = z.node = opt.bot && opt.bot.me ? T.buildTree(S.hist, color === 'w' ? 'b' : 'w') : opt.fen || opt.bot ? null : opt.tree || T.buildTree(S.hist, color, S.tr.tc);
+  z.tree = z.node = opt.bot && opt.bot.me ? myTree(color === 'w' ? 'b' : 'w') : opt.fen || opt.bot ? null : opt.tree || myTree(color, S.tr.tc);
   try { for (const s of sans || []) pushMove(z, s); } catch (e) { /* a move that no longer fits: start from where it stopped */ }
   z.msg = opt.end || opt.bot ? 'Your move.' : z.sans.length ? 'Your move. Play on from here.' : 'Your move. Play your opening.';
   z.opp = opt.end && opt.end.note ? opt.end.note + (opt.end.goal === 'win' ? ' Stockfish defends at full strength.' : ' Stockfish attacks at full strength.') : opt.bot && opt.bot.me ? 'Your double plays your openings, then makes mistakes as often and as big as you do. No hints and no take-backs. The game is reviewed when it ends.' : opt.bot ? 'Stockfish is set to about ' + opt.bot.elo + '. No hints and no take-backs. The game is reviewed when it ends.' : opt.end ? (opt.end.goal === 'win' ? 'You were winning here (' + opt.end.score + '). Convert it against Stockfish at full strength.' : 'This was level (' + opt.end.score + '). Hold the draw, or better, against Stockfish at full strength.') :
@@ -1062,10 +1093,11 @@ function lineRow(l, o) { // o: { act, side, they } for a scouted player's lines
 function trainSessionHTML() {
   if (S.train.mode === 'drill') return drillHTML();
   if (S.train.mode === 'viz') return vizHTML();
+  if (S.train.mode === 'setup') return setupHTML();
   if (S.train.mode === 'nota') return notaHTML();
   const z = S.train, side = z.color === 'w' ? 'White' : 'Black', spar = z.mode === 'spar';
   const tone = !z.fb ? '' : ['best', 'good'].includes(z.fb.cls) ? 'right' : z.fb.cls === 'inaccuracy' ? 'shown' : 'wrong';
-  let h = '<div class="card pz ' + tone + '"><div class="lbl">' + (spar ? (z.opt.bot ? (z.opt.bot.me ? 'Game against your double' : 'Game against Stockfish ' + z.opt.bot.elo) : z.opt.end ? 'Endgame practice' : z.opt.who ? 'Playing ' + esc(z.opt.who) : 'Playing your opponents') : z.mode === 'learn' ? 'Learning the line' : 'Testing the line') + ' · you are ' + side + '</div>' +
+  let h = '<div class="card pz ' + tone + '"><div class="lbl">' + (spar ? (z.opt.bot ? (z.opt.bot.me ? 'Game against your double' : 'Game against Stockfish ' + z.opt.bot.elo) : z.opt.end ? (z.opt.end.own ? 'Your position' : z.opt.end.back ? 'Playing on from your game' : 'Endgame practice') : z.opt.who ? 'Playing ' + esc(z.opt.who) : 'Playing your opponents') : z.mode === 'learn' ? 'Learning the line' : 'Testing the line') + ' · you are ' + side + '</div>' +
     '<h3>' + esc(spar ? (z.opt.end ? (z.opt.end.goal === 'win' ? 'Win this position' : 'Hold this position') : z.opening || 'Starting position') : z.name) + '</h3>' + (!spar && z.opening ? '<p class="muted">You are now in: ' + esc(z.opening) + '</p>' : '') +
     '<p class="trmoves">' + (z.sans.length ? esc(T.movesText(z.sans, z.from || 0)) : '<span class="muted">No moves yet.</span>') + '</p>' +
     (z.fb ? '<p class="fb">' + badge(z.fb.cls) + '<span>' + esc(z.fb.text) + '</span></p>' : '') + (z.opp ? '<p>' + esc(z.opp) + '</p>' : '') + '<p><b>' + esc(z.msg) + '</b></p><div class="row">';
@@ -1102,10 +1134,10 @@ function trainerHTML() {
   if (t.sub === 'drill') return h + drillIntroHTML();
   if (t.sub === 'scout') return h + scoutHTML();
   if (t.sub === 'rep') return h + repHTML();
-  if (t.sub === 'end') return h + endHTML();
+  if (t.sub === 'end') return h + positionsHTML() + '<h3>From your games</h3>' + endHTML();
   if (t.sub === 'opp') {
     if (!S.hist.length) return h + '<p class="empty">Load your games first. The trainer learns how your opponents play from them.</p>';
-    const tcs = [...new Set(S.hist.map(x => x.tc))].filter(Boolean), tree = T.buildTree(S.hist, t.color, t.tc), lines = T.commonLines(tree, 30);
+    const tcs = [...new Set(S.hist.map(x => x.tc))].filter(Boolean), tree = myTree(t.color, t.tc), lines = T.commonLines(tree, 30);
     h += '<div class="card"><div class="row"><label>I play<select id="trColor"><option value="w"' + (t.color === 'w' ? ' selected' : '') + '>White</option><option value="b"' + (t.color === 'b' ? ' selected' : '') + '>Black</option></select></label>' +
       '<label>Games<select id="trTc"><option value="">All</option>' + tcs.map(c => '<option value="' + esc(c) + '"' + (t.tc === c ? ' selected' : '') + '>' + esc(c.charAt(0).toUpperCase() + c.slice(1)) + '</option>').join('') + '</select></label></div>' +
       '<p>Built from ' + tree.n + ' of your games as ' + (t.color === 'w' ? 'White' : 'Black') + '. You play your moves; the replies are the ones your real opponents chose, as often as they chose them. After each move you see how it compares with Stockfish and with what you usually play. When your games run out, Stockfish takes over at about your level.</p>' +
@@ -1425,6 +1457,7 @@ function notaMove(z, from, to, promo) {
 }
 function trainTap(sq) {
   const z = S.train;
+  if (z.mode === 'setup') { if (z.brush && z.at[sq] !== z.brush) z.at[sq] = z.brush; else delete z.at[sq]; setupPaint(z); return; }
   if (z.mode === 'viz' && z.state === 'q') return vizAnswer(z, sq);
   if (z.mode === 'nota' && z.state === 'ask' && z.kind === 'tap') { const ok = sq === z.sq; z.marks = ok ? { [sq]: 'ok' } : { [sq]: 'bad', [z.sq]: 'ok' }; notaDone(z, ok, sq); }
 }
@@ -1501,10 +1534,19 @@ function openReportHTML() {
 let gist = null, syncTimer = null, remoteCache = null;
 function touchSync() { if (!S.sync.token) return; clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, 8000); }
 const madeOnly = () => { const o = {}; for (const k in S.puzzles) if (S.puzzles[k].made) o[k] = S.puzzles[k]; return o; }; // made-up puzzles stay on the device that made them
-const localState = () => ({ ac: S.ac, user: { v: S.settings.user, t: S.settings.userT || 0 }, puzzles: (() => { const o = {}; for (const k in S.puzzles) if (!S.puzzles[k].made) o[k] = S.puzzles[k]; return o; })(), goals: S.goals, act: S.act, daily: S.daily, train: S.trainGames, opProg: S.opProg, rep: S.rep, calib: S.calib, endProg: S.endProg, pasted: S.games.filter(g => g.pasted) });
+const localState = () => ({ pos: S.pos, rush: S.rush, ac: S.ac, user: { v: S.settings.user, t: S.settings.userT || 0 }, puzzles: (() => { const o = {}; for (const k in S.puzzles) if (!S.puzzles[k].made) o[k] = S.puzzles[k]; return o; })(), goals: S.goals, act: S.act, daily: S.daily, train: S.trainGames, opProg: S.opProg, rep: S.rep, calib: S.calib, endProg: S.endProg, pasted: S.games.filter(g => g.pasted) });
 const betterRv = (x, y) => !!x && (!y || (x.depth || 0) > (y.depth || 0) || ((x.depth || 0) === (y.depth || 0) && (x.at || 0) > (y.at || 0)));
+// Puts a merged state (from sync or a backup) into the app and lists in `sets` what has to be stored.
+function applyState(m, sets) {
+  S.puzzles = Object.assign(madeOnly(), m.puzzles); S.goals = m.goals; S.act = m.act; S.daily = m.daily; S.trainGames = m.train; S.opProg = m.opProg; S.rep = m.rep;
+  S.calib = m.calib; S.endProg = m.endProg; S.ac = m.ac; S.pos = m.pos; S.rush = m.rush; S._fit = null;
+  if (m.user.v && (m.user.t > (S.settings.userT || 0) || !S.settings.user.trim())) { S.settings.user = m.user.v; S.settings.userT = m.user.t; sets.settings = S.settings; }
+  for (const g of m.pasted) { const i = S.games.findIndex(x => x.id === g.id); if (i < 0) S.games.push(g); else if ((g.edited || 0) > (S.games[i].edited || 0)) S.games[i] = g; }
+  Object.assign(sets, { puzzles: S.puzzles, goals: S.goals, act: S.act, daily: S.daily, trainGames: S.trainGames, opProg: S.opProg, rep: S.rep, calib: S.calib, endProg: S.endProg, ac: S.ac, pos: S.pos, rush: S.rush });
+}
 async function syncNow() {
-  if (!S.sync.token || S.sync.busy) return;
+  if (!S.sync.token) return;
+  if (S.sync.busy) { S.sync.again = true; return; } // something changed during a sync: go round once more after it
   S.sync.busy = true; S.sync.error = ''; paintSync();
   try {
     if (!gist || gist.token !== S.sync.token) { gist = new Y.Gist(S.sync.token); remoteCache = null; }
@@ -1512,12 +1554,7 @@ async function syncNow() {
     const remote = remoteCache = (await gist.read(S.sync.gist)) || remoteCache || {}, out = {}, sets = {};
     // puzzle progress, repertoire and the rest: merge item by item, then store whichever side was behind
     const mine = localState(), merged = Y.mergeState(mine, remote['state.json']);
-    if (!Y.same(merged, Y.mergeState(mine, null))) {
-      S.puzzles = Object.assign(madeOnly(), merged.puzzles); S.goals = merged.goals; S.act = merged.act; S.daily = merged.daily; S.trainGames = merged.train; S.opProg = merged.opProg; S.rep = merged.rep; S.calib = merged.calib; S.endProg = merged.endProg; S.ac = merged.ac; S._fit = null;
-      if (merged.user.v && (merged.user.t > (S.settings.userT || 0) || !S.settings.user.trim())) { S.settings.user = merged.user.v; S.settings.userT = merged.user.t; sets.settings = S.settings; }
-      for (const g of merged.pasted) { const i = S.games.findIndex(x => x.id === g.id); if (i < 0) S.games.push(g); else if ((g.edited || 0) > (S.games[i].edited || 0)) S.games[i] = g; }
-      Object.assign(sets, { puzzles: S.puzzles, goals: S.goals, act: S.act, daily: S.daily, trainGames: S.trainGames, opProg: S.opProg, rep: S.rep, calib: S.calib, endProg: S.endProg, ac: S.ac });
-    }
+    if (!Y.same(merged, Y.mergeState(mine, null))) applyState(merged, sets);
     if (!Y.same(merged, Y.mergeState(remote['state.json'], null))) out['state.json'] = merged;
     // reviews: take the ones this device lacks, send the ones the others lack
     let got = 0;
@@ -1554,6 +1591,7 @@ async function syncNow() {
     if (Object.keys(sets).length) { await applyBands(); softPanel(); }
   } catch (e) { S.sync.error = e.message; }
   S.sync.busy = false; paintSync();
+  if (S.sync.again) { S.sync.again = false; touchSync(); }
 }
 function syncHTML() {
   const y = S.sync;
@@ -1897,6 +1935,151 @@ function endHTML() {
       '<button class="btn small ghost" data-act="endPlay" data-id="' + esc(e.id) + '">Play it out</button></div>'; }).join('');
 }
 
+/* ---------- puzzle rush: three minutes, three misses ---------- */
+
+let rush = null; // the run in progress: { end, n, miss: [puzzles], pool, i }
+function rushStart() {
+  const pool = X.rushPool(Object.values(S.puzzles));
+  if (pool.length < X.RUSH.min) return;
+  stopMaking(); S.rushEnd = null;
+  rush = { end: Date.now() + X.RUSH.ms, n: 0, miss: [], pool, i: 0 };
+  rush.timer = setInterval(() => {
+    if (!rush) return;
+    if (!S.puzzle || !S.puzzle.rush) { clearInterval(rush.timer); rush = null; return; } // you left for another page
+    if (Date.now() >= rush.end) return rushOver();
+    const el = $('#rushClock'); if (el) el.textContent = mmss(Math.ceil((rush.end - Date.now()) / 1000));
+  }, 250);
+  rushNext();
+}
+function rushNext() {
+  if (!rush) return;
+  if (rush.i >= rush.pool.length) return rushOver();
+  startPuzzle(rush.pool[rush.i++], { rush: true });
+}
+function rushAnswer(z, ok) {
+  if (!rush || z.state !== 'ask') return;
+  z.state = ok ? 'right' : 'shown';
+  if (ok) rush.n++; else rush.miss.push(z.p);
+  render();
+  const run = rush;
+  setTimeout(() => { if (rush !== run || S.puzzle !== z) return; if (rush.miss.length >= X.RUSH.strikes) rushOver(); else rushNext(); }, ok ? 250 : 900);
+}
+function rushOver() {
+  const r = rush; if (!r) return;
+  clearInterval(r.timer); rush = null;
+  const best = r.n > (S.rush.n || 0);
+  if (best) { S.rush = { n: r.n, t: Date.now() }; store.set({ rush: S.rush }); touchSync(); }
+  S.rushEnd = { n: r.n, best, miss: r.miss, why: r.miss.length >= X.RUSH.strikes ? 'Three misses.' : r.i >= r.pool.length && Date.now() < r.end ? 'You went through every puzzle you have.' : Date.now() < r.end ? 'You ended the run.' : 'Time’s up.' };
+  S.puzzle = null; S.line = null; if (S.cur) S.flipped = S.cur.meta.color === 'b'; render();
+}
+function rushHTML(z) {
+  const p = z.p, side = p.color === 'w' ? 'White' : 'Black', san = z.state === 'shown' ? (R.lineToSan(p.fen, p.pv, 1)[0] || {}).san : '';
+  return '<div class="stats"><div><b id="rushClock">' + mmss(Math.max(0, Math.ceil((rush.end - Date.now()) / 1000))) + '</b><span>left</span></div><div><b>' + rush.n + '</b><span>solved</span></div><div><b>' + rush.miss.length + ' / ' + X.RUSH.strikes + '</b><span>misses</span></div></div>' +
+    '<div class="card pz ' + z.state + '"><div class="lbl">Puzzle rush · ' + side + ' to move</div><h3>' + (z.state === 'right' ? 'Correct' : z.state === 'shown' ? 'It was ' + esc(san || 'another move') : 'Find the best move') + '</h3></div><div class="row"><button class="link" data-act="rushStop">End the run</button></div>';
+}
+function rushCard() {
+  const n = X.rushPool(Object.values(S.puzzles)).length, e = S.rushEnd;
+  return '<h3>Puzzle rush</h3><div class="card">' + (e ? '<h3 class="big">' + e.n + ' solved' + (e.best ? ': a new best' : '') + '</h3><p>' + e.why + '</p>' : '') +
+    '<p>Three minutes, three misses. Solve as many as you can from the puzzles you have, finished ones included. It never changes your puzzle progress.' + (S.rush.n ? ' Your best is <b>' + S.rush.n + '</b>.' : '') + '</p><div class="row">' +
+    '<button class="btn" data-act="rushGo"' + (n < X.RUSH.min ? ' disabled' : '') + '>' + (n < X.RUSH.min ? 'Needs ' + X.RUSH.min + ' puzzles: review more games' : e ? 'Go again' : 'Start') + '</button>' +
+    (e ? e.miss.map((p, i) => '<button class="btn ghost" data-act="rushAgain" data-i="' + i + '">Look at miss ' + (i + 1) + '</button>').join('') : '') + '</div></div>';
+}
+
+/* ---------- your own positions: set one up, then play it out against Stockfish ---------- */
+
+const PIECES = ['K', 'Q', 'R', 'B', 'N', 'P', 'k', 'q', 'r', 'b', 'n', 'p'], PNAME = { k: 'king', q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 'pawn' };
+const myPositions = () => Object.values(S.pos).filter(p => !p.removed).sort((a, b) => b.t - a.t);
+function setupFen(z) { // the rights and counters of a pasted FEN are kept as long as its pieces have not been moved
+  const pl = X.placeToFen(z.at);
+  return z.rest && z.rest[0] === pl ? [pl, z.turn].concat(z.rest.slice(2)).join(' ') : pl + ' ' + z.turn + ' - - 0 1';
+}
+function startSetup() {
+  const z = newSession('setup', 'w');
+  Object.assign(z, { at: { e1: 'K', e8: 'k' }, turn: 'w', brush: 'P', tap: true, blind: true });
+  render();
+}
+function setupPaint(z) { const f = $('#suFen'); if (f) f.value = setupFen(z); const m = $('#suMsg'); if (m) m.textContent = ''; renderBoard(); }
+function setupHTML() {
+  const z = S.train, opt = (v, cur, l) => '<option value="' + v + '"' + (v === cur ? ' selected' : '') + '>' + l + '</option>';
+  return '<div class="card"><div class="lbl">New position</div><p>Pick a piece, then tap the board to place it. Tap it again to take it off.</p><div class="palette">' +
+    PIECES.map(p => { const w = p !== p.toLowerCase(), n = (w ? 'White ' : 'Black ') + PNAME[p.toLowerCase()]; return '<button data-act="suBrush" data-v="' + p + '" aria-pressed="' + (z.brush === p) + '" aria-label="' + n + '" title="' + n + '"><img src="pieces/' + (w ? 'w' : 'b') + p.toUpperCase() + '.svg" alt=""></button>'; }).join('') + '</div>' +
+    '<div class="row"><button class="btn small ghost" data-act="suBrush" data-v="" aria-pressed="' + !z.brush + '">Erase</button><button class="btn small ghost" data-act="suClear">Clear the board</button></div>' +
+    '<div class="row"><label>To move<select id="suTurn">' + opt('w', z.turn, 'White') + opt('b', z.turn, 'Black') + '</select></label><label>I play<select id="suSide">' + opt('w', 'w', 'White') + opt('b', 'w', 'Black') + '</select></label><label>My goal<select id="suGoal">' + opt('win', 'win', 'Win') + opt('draw', 'win', 'Draw or better') + '</select></label></div>' +
+    '<label>Or paste a FEN<input id="suFen" value="' + esc(setupFen(z)) + '" autocomplete="off" autocapitalize="off" spellcheck="false"></label>' +
+    '<label>Note (optional)<input id="suNote" maxlength="200" placeholder="e.g. page 41, keep the rook on the third row" autocomplete="off"></label><p id="suMsg" class="down" role="alert"></p>' +
+    '<div class="row"><button class="btn" data-act="suSave">Save and play</button><button class="link" data-act="trStop">Cancel</button></div></div>';
+}
+function setupSave() {
+  const z = S.train, r = X.checkFen($('#suFen').value);
+  if (r.error) { $('#suMsg').textContent = r.error; return; }
+  const p = { id: 'm' + Date.now().toString(36), fen: r.fen, side: $('#suSide').value, goal: $('#suGoal').value, note: $('#suNote').value.trim(), t: Date.now() };
+  S.pos[p.id] = p; savePos(); playPos(p);
+}
+function savePos() { store.set({ pos: S.pos }); touchSync(); }
+function playPos(p) { startSpar(p.side, [], { fen: p.fen, strong: true, end: { id: 'my:' + p.id, goal: p.goal, score: '', own: true, note: p.note ? p.note + (/[.!?]$/.test(p.note) ? '' : '.') : 'Your own position.' } }); }
+function positionsHTML() {
+  return '<h3>Your positions</h3><div class="card"><p>Set up any position, from a book, a video or a game, and play it out against Stockfish at full strength.</p><div class="row"><button class="btn" data-act="suNew">Set up a position</button></div></div>' +
+    myPositions().map(p => { const g = S.endProg['my:' + p.id]; return '<div class="lrow"><div class="lmain"><b>' + (p.goal === 'win' ? 'Win' : 'Hold') + ' as ' + (p.side === 'w' ? 'White' : 'Black') + '</b><span class="lnote">' + esc(p.note || p.fen.split(' ')[0]) + '</span>' +
+      (g ? '<span class="muted lnote">Practised ' + g.n + ' time' + (g.n === 1 ? '' : 's') + ', goal reached ' + g.ok + '</span>' : '') + '</div><button class="link" data-act="posDel" data-id="' + esc(p.id) + '">Remove</button><button class="btn small ghost" data-act="posPlay" data-id="' + esc(p.id) + '">Play</button></div>'; }).join('');
+}
+function playHere() { // take over your side from the position on the board in a review
+  const { meta, game, rv } = S.cur, fen = game.plies[S.ply - 1].after, l = rv.evals[S.ply].lines[0], e = R.expPts(l), mine = wtm(fen) === (meta.color === 'w') ? e : 1 - e, sc = R.scoreText(l, wtm(fen));
+  startSpar(meta.color, [], { fen, strong: true, end: { goal: mine >= 0.7 ? 'win' : 'draw', score: sc, back: true,
+    note: mine >= 0.7 ? 'You were winning here (' + sc + '). Finish it.' : mine > 0.3 ? 'This was close to level (' + sc + '). Hold it, or do better.' : 'You were worse here (' + sc + '). See if you can save it.' } });
+}
+
+/* ---------- backup file and updates ---------- */
+
+function backupHTML() {
+  return '<h3>Backup</h3><div class="card"><p>Save everything (games, reviews, puzzles, progress) to one file. Loading a backup only adds what is missing here; it never removes anything. Your GitHub token is not in the file.</p>' +
+    '<div class="row"><button class="btn ghost" data-act="bkSave">Save a backup</button><label class="btn ghost filebtn">Load a backup<input id="bkFile" type="file" accept=".json,application/json"></label></div>' + (S.bkMsg ? '<p><b>' + esc(S.bkMsg) + '</b></p>' : '') + '</div>';
+}
+async function backupSave() {
+  const name = 'blunder-lab-' + T.dayKey(Date.now()) + '.json', file = new File([X.makeBackup(await store.get(null), Date.now())], name, { type: 'application/json' });
+  if (touch && navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; } } // iPhone and iPad: Save to Files
+  const a = document.createElement('a'), url = URL.createObjectURL(file);
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+async function backupLoad(file) {
+  try {
+    const b = X.readBackup(await file.text()), sets = {};
+    let games = 0, revs = 0;
+    applyState(Y.mergeState(localState(), b.state), sets);
+    const have = new Set(S.games.map(g => g.id));
+    for (const g of b.games) if (!have.has(g.id)) { S.games.push(g); games++; }
+    for (const id in b.reviews) if (betterRv(b.reviews[id], S.reviews[id])) { S.reviews[id] = b.reviews[id]; sets['rv:' + id] = b.reviews[id]; revs++; }
+    const lower = S.settings.user.trim().toLowerCase();
+    if (b.histUser && b.histUser === lower) {
+      if (S.histUser !== lower) { S.hist = []; S.histMonths = []; S.histUser = lower; }
+      const ids = new Set(S.hist.map(h => h.id));
+      S.hist = S.hist.concat(b.hist.filter(h => !ids.has(h.id))).sort((x, y) => x.end - y.end);
+      Object.assign(sets, { hist: S.hist, histUser: S.histUser, histMonths: S.histMonths });
+    }
+    S.games.sort((x, y) => y.end - x.end); sets.games = S.games;
+    await store.set(sets); endCache.clear(); await applyBands(); touchSync();
+    S.bkMsg = 'Backup loaded: ' + games + ' game' + (games === 1 ? '' : 's') + ' and ' + revs + ' review' + (revs === 1 ? '' : 's') + ' added.';
+  } catch (e) { S.bkMsg = e.message; }
+  renderPanel();
+}
+// The Chrome extension runs from a folder and cannot replace its own files, so it says when a newer version is out.
+async function checkUpdate() {
+  try { S.ver = (await (await fetch('manifest.json')).json()).version || ''; } catch (e) { return; }
+  if (!isExt) return; // the web app always loads the latest version by itself
+  const d = await store.get(['verAt', 'verNew']);
+  let v = d.verNew || '';
+  if (!d.verAt || Date.now() - d.verAt > 6 * 3600e3) {
+    try { const r = await fetch('https://api.github.com/repos/Gabe8540/blunderlab/contents/manifest.json?ref=main', { credentials: 'omit', headers: { Accept: 'application/vnd.github.raw+json' } }); if (r.ok) { v = (await r.json()).version || ''; await store.set({ verAt: Date.now(), verNew: v }); } } catch (e) { /* offline: next time */ }
+  }
+  S.newVer = X.newer(v, S.ver) ? v : '';
+  if (S.newVer) softPanel();
+}
+function updateHTML() {
+  if (!S.newVer) return '';
+  return '<h3>Update</h3><div class="card"><p><b>Version ' + esc(S.newVer) + ' is out.</b> You have ' + esc(S.ver) + '.</p><ol class="plan"><li><a href="https://github.com/Gabe8540/blunderlab/archive/refs/heads/main.zip" target="_blank" rel="noopener">Download it</a> and unzip it.</li>' +
+    '<li>Copy everything inside the unzipped folder over your Blunder Lab folder and choose Replace. (Not sure where it is? chrome://extensions, Details, Source.)</li><li>Press the button below. This page closes; open Blunder Lab again from the toolbar.</li></ol>' +
+    '<div class="row"><button class="btn" data-act="extReload">I’ve copied the files: reload</button></div><p class="muted">Don’t press Remove in Chrome: that deletes the data kept in this browser.</p></div>';
+}
+
 /* ---------- actions ---------- */
 
 function go(ply) { if (!S.cur || S.puzzle || S.train) return; S.line = null; S.ply = Math.max(0, Math.min(S.cur.game.plies.length, ply)); moved(); }
@@ -1918,10 +2101,10 @@ function nav(k) {
   go(k === 'prev' ? S.ply - 1 : k === 'next' ? S.ply + 1 : k === 'start' ? 0 : S.cur.game.plies.length);
 }
 
-function startPuzzle(p) {
+function startPuzzle(p, more) {
   engines();
   S.train = null; S.line = null; S.tab = 'puzzles';
-  S.puzzle = { p, state: 'ask', first: true, fen: p.fen, last: null };
+  S.puzzle = Object.assign({ p, state: 'ask', first: true, fen: p.fen, last: null }, more);
   S.flipped = p.color === 'b';
   render();
 }
@@ -1961,19 +2144,22 @@ async function puzzleDone(correct, note) {
 }
 async function tryPuzzle(from, to) {
   const z = S.puzzle, p = z.p, c = new Chess(p.fen);
+  if (z.checking) { renderBoard(); return; } // still judging the last move
   const piece = c.get(from), promo = piece && piece.type === 'p' && /[18]$/.test(to);
   let uci = from + to + (promo ? 'q' : '');
   const exact = p.answers.find(a => a.slice(0, 4) === from + to);
   if (exact) uci = exact;
   let m;
   try { m = c.move({ from, to, promotion: uci.slice(4) || undefined }); } catch (e) { renderBoard(); return; }
-  if (p.answers.includes(uci)) { z.fen = m.after; z.last = [from, to]; z.played = uci; return puzzleDone(true, m.san + ' is right. ' + answerText(p)); }
+  if (p.answers.includes(uci)) { z.fen = m.after; z.last = [from, to]; z.played = uci; if (z.rush) return rushAnswer(z, true); return puzzleDone(true, m.san + ' is right. ' + answerText(p)); }
   // not the engine's first choice: check whether it is about as good before calling it wrong
-  z.fen = m.after; z.last = [from, to]; renderBoard();
+  z.fen = m.after; z.last = [from, to]; z.checking = true; renderBoard();
   const over = R.terminalScore(m.after);
-  const res = over ? { lines: [over] } : await live.analyse(m.after, { depth: 12, multipv: 1, movetime: 2500 });
-  if (S.puzzle !== z) return;
+  let res;
+  try { res = over ? { lines: [over] } : await live.analyse(m.after, z.rush ? { depth: 10, multipv: 1, movetime: 500 } : { depth: 12, multipv: 1, movetime: 2500 }); } finally { z.checking = false; }
+  if (S.puzzle !== z || (z.state !== 'ask' && z.state !== 'wrong')) return; // left it, or asked for the answer, while it was being checked
   const mine = res.lines[0] ? 1 - R.expPts(res.lines[0]) : 0;
+  if (z.rush) return rushAnswer(z, (p.e != null ? p.e : 1) - mine < 0.04);
   if ((p.e != null ? p.e : 1) - mine < 0.04) { // your own good move gets its line too, scored for you
     const r0 = res.lines[0] || {}, sc = r0.mate != null ? { mate: r0.mate === 0 ? 0 : -r0.mate } : r0.cp != null ? { cp: -r0.cp } : {};
     z.mine = Object.assign({ pv: [uci].concat(r0.pv || []) }, sc);
@@ -2028,8 +2214,20 @@ document.addEventListener('click', async e => {
   else if (act === 'vizPick') { const z = S.train; if (z && z.state === 'q') vizAnswer(z, a.dataset.v); }
   else if (act === 'vizReplay') { const z = S.train; if (z) enterLine(z.it.start, z.it.seq.map(m => m.from + m.to + (m.promotion || '')), 'The moves you read', 1); }
   else if (act === 'notaPick') { const z = S.train; if (z && z.state === 'ask') { const right = z.kind === 'name' ? z.sq : z.m.san; if (z.kind === 'write') { try { z.c.move(z.m.san); z.last = [z.m.from, z.m.to]; z.arrow = null; } catch (e) { /* keep */ } } notaDone(z, a.dataset.v === right, a.dataset.v); } }
+  else if (act === 'rushGo') rushStart();
+  else if (act === 'rushStop') rushOver();
+  else if (act === 'rushAgain') { const p = S.rushEnd && S.rushEnd.miss[+a.dataset.i]; if (p) startPuzzle(p, { again: true }); }
+  else if (act === 'playHere') playHere();
+  else if (act === 'suNew') startSetup();
+  else if (act === 'suBrush') { S.train.brush = a.dataset.v; document.querySelectorAll('[data-act=suBrush]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === a.dataset.v))); }
+  else if (act === 'suClear') { S.train.at = {}; setupPaint(S.train); }
+  else if (act === 'suSave') setupSave();
+  else if (act === 'posPlay') { const p = S.pos[a.dataset.id]; if (p) playPos(p); }
+  else if (act === 'posDel') { S.pos[a.dataset.id] = { id: a.dataset.id, removed: true, t: Date.now() }; savePos(); renderPanel(); }
+  else if (act === 'bkSave') backupSave();
+  else if (act === 'extReload') chrome.runtime.reload();
   else if (act === 'goSettings') { S.tab = 'settings'; renderPanel(); }
-  else if (act === 'gmore') { S.gmore = (S.gmore || 30) + 50; renderPanel(); }
+  else if (act === 'gmore') { S.gmore = (S.gmore || 30) + 50; $('#glist').innerHTML = gameListHTML(); }
   else if (act === 'paste') { $('#pasteBox').hidden = !$('#pasteBox').hidden; }
   else if (act === 'addLink') { $('#linkBox').hidden = !$('#linkBox').hidden; if (!$('#linkBox').hidden) $('#gameLink').focus(); }
   else if (act === 'addLinkGo') addByLink($('#gameLink').value);
@@ -2059,6 +2257,7 @@ document.addEventListener('click', async e => {
     const ev = rv.evals[best ? S.ply - 1 : S.ply], base = best ? p.before : p.after;
     enterLine(base, ev.lines[0].pv, best ? 'Best line instead of ' + p.san : 'After ' + p.san, 1);
   }
+  else if (act === 'pzNext' && S.puzzle && S.puzzle.again) { S.puzzle = null; S.line = null; render(); }
   else if (act === 'pzNext' && S.puzzle && S.puzzle.daily) dailyNext(S.puzzle.dTheme, S.puzzle.retry);
   else if (act === 'pzStart' || act === 'pzNext') nextPuzzle();
   else if (act === 'dailyStart') { stopMaking(); dailyNext(a.dataset.v, false); }
@@ -2149,7 +2348,7 @@ document.addEventListener('click', async e => {
   else if (act === 'trLearn' || act === 'trTest') startCourse(act === 'trLearn' ? 'learn' : 'test');
   else if (act === 'trPlayOn') startSpar(S.tr.course.side, S.tr.course.line);
   else if (act === 'trShow') { const z = S.train; if (z && z.want && myTurn(z)) { z.first = false; z.arrow = { from: z.want.from, to: z.want.to }; z.msg = 'The move is ' + z.want.san + '. ' + T.explainMove(z.want); z.fb = null; z.tried = null; render(); } }
-  else if (act === 'trStop') { S.train = null; S.line = null; if (S.cur) S.flipped = S.cur.meta.color === 'b'; render(); }
+  else if (act === 'trStop') { if (S.train && S.train.opt && S.train.opt.end && S.train.opt.end.back && S.cur) S.tab = 'review'; S.train = null; S.line = null; if (S.cur) S.flipped = S.cur.meta.color === 'b'; render(); }
   else if (act === 'pzGame') { const p = S.puzzle.p, m = S.games.find(g => g.id === p.game); if (m) openGame(m, p.ply + 1); else { S.error = 'That game is no longer in your list.'; renderStatus(); } }
 });
 document.addEventListener('change', e => {
@@ -2163,6 +2362,10 @@ document.addEventListener('change', e => {
     else if (ok) o[key] = val; else delete o[key];
     S.ccMsg = ''; saveCalib(id, o);
   }
+  else if (t.id === 'gres') { S.gres = t.value; S.gmore = 0; $('#glist').innerHTML = gameListHTML(); }
+  else if (t.id === 'bkFile') { if (t.files[0]) backupLoad(t.files[0]); }
+  else if (t.id === 'suTurn') { S.train.turn = t.value; setupPaint(S.train); }
+  else if (t.id === 'suFen') { const z = S.train, r = X.checkFen(t.value); $('#suMsg').textContent = r.error || ''; if (r.fen) { z.at = X.fenToPlace(r.fen); z.rest = r.fen.split(' '); z.turn = z.rest[1]; $('#suTurn').value = z.turn; setupPaint(z); } }
   else if (t.id === 'depth') { S.settings.depth = t.value; saveSettings(); }
   else if (t.id === 'pasteKind') botPrefill($('#pgn').value);
   else if (t.id === 'edKind') { const p = $('#edPicks'); if (p) p.hidden = t.value !== 'computer'; }
@@ -2179,6 +2382,7 @@ document.addEventListener('change', e => {
   if (t.tagName === 'SELECT' || t.type === 'checkbox') t.blur(); // so the arrow keys go back to stepping through moves
 });
 document.addEventListener('input', e => {
+  if (e.target.id === 'gq') { S.gq = e.target.value; S.gmore = 0; $('#glist').innerHTML = gameListHTML(); return; }
   if (e.target.id === 'botName' || e.target.id === 'edOpp') { // a known bot's name fills in its rating
     const b = botChoices().find(x => x.name.toLowerCase() === e.target.value.trim().toLowerCase()), el = $(e.target.id === 'botName' ? '#botElo' : '#edOppElo');
     if (b && b.elo && el && (e.target.id === 'botName' || ($('#edKind') || {}).value === 'computer')) el.value = b.elo;
@@ -2216,6 +2420,7 @@ document.addEventListener('keydown', e => {
   await applyBands(); // bands may have been learned on another device
   const want = /#game=(\d+)/.exec(location.hash);
   render();
+  checkUpdate();
   // every start: pick up whatever was played since last time, on any device
   let fresh = [];
   S.busy = { text: S.hist.length ? 'Checking chess.com for new games' : 'Loading your games from chess.com (your whole history, first time only)', done: 0, total: 1 }; renderStatus();

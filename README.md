@@ -1,6 +1,6 @@
 # Blunder Lab made by Claude
 
-**Current version: 2.1.3**
+**Current version: 2.2.0**
 
 Chess game review and training for chess.com players. Runs as a Chrome extension on a computer and as a web app on iPhone, iPad or any browser.
 
@@ -22,6 +22,9 @@ Chess game review and training for chess.com players. Runs as a Chrome extension
 - "Explain this move": why the best move works and what yours allowed, in plain words
 - Head-to-head history when you have played the opponent before
 - Eval graph, clock graph (time spent on each move), best lines you can step through
+- Play from here: take over your side from any position in a review and play it out against Stockfish
+- Search your games by opponent or opening, and filter by result or not yet reviewed
+- See how close the estimates land to chess.com's numbers, from within 0.1 accuracy and 1 rating point upwards
 - Arrow keys on a computer, swipe on a phone
 
 **Puzzles**
@@ -30,6 +33,7 @@ Chess game review and training for chess.com players. Runs as a Chrome extension
 - Tagged by theme: fork, pin, skewer, free piece, checkmate, back-rank mate and more
 - Solve one on the first attempt and it is finished; missed ones keep coming back
 - After a puzzle, see the engine's best lines from that position (and your own move's line) and play through any of them
+- Puzzle rush: three minutes, three misses, with your best score synced and your misses to look at afterwards
 - Daily puzzles: five new made-up puzzles of every type each day, with a streak for full sets
 - When a type runs out, new puzzles of that type are made up by the engine
 
@@ -41,6 +45,7 @@ Chess game review and training for chess.com players. Runs as a Chrome extension
 - Scout: look up any chess.com player's openings and weak lines, and play against their moves
 - Openings: starter main lines, the openings you play, and about 3,200 named openings to learn and test
 - Repertoire: pick your openings and see where you left them in your games
+- Your positions: set up any position on the board or paste a FEN, add a note and a goal, and practise it against Stockfish
 - Endgames: play out winning or level endgames from your own games against Stockfish
 
 **Course (Trainer tab)**
@@ -66,10 +71,12 @@ Chess game review and training for chess.com players. Runs as a Chrome extension
 **Devices**
 - Layout adapts to phone, tablet and desktop: tabs along the bottom on phones, long pages fold into sections
 - Settings (the gear): username, review depth, sync between devices and calibration games
+- Backup: save everything to one file and load it on any device (loading never removes anything, and the file leaves out the GitHub token)
+- The extension says when a newer version is out and how to update it
 - The web app works offline once it has been opened online
 - Reviews, puzzle progress, repertoire and settings sync between devices through a private GitHub gist
 
 Setup for phones and syncing is in `PHONE-AND-SYNC.txt`. Open-source parts and their licences are in `LICENSES.txt`.
 
 **Tests**
-- `node --test tests/*.test.mjs` (Node 18 or newer): sync reading and error handling, and the background auto-review timing
+- `node --test tests/*.test.mjs` (Node 18 or newer): sync reading and error handling, the background auto-review timing, positions, backups, puzzle rush and the update check

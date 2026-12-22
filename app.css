@@ -413,3 +413,15 @@ details.card:not([open])>summary{margin:-2px 0}
 .lvl .track{max-width:140px}
 .plan li{margin:6px 0}
 .plan .tick{margin-right:4px}
+
+/* search, positions, backup, tracker */
+.gfind{flex-wrap:nowrap;align-items:stretch;margin:0 0 10px}
+.gfind input{flex:1;min-width:0}.gfind select{width:auto;flex:none}
+.palette{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;max-width:340px;margin:8px 0}
+.palette button{border:1px solid var(--line);background:#8CA2AD;border-radius:10px;padding:3px;aspect-ratio:1}
+.palette img{width:100%;height:100%;display:block}
+[data-act=suBrush][aria-pressed=true]{outline:3px solid var(--accent);outline-offset:1px}
+.filebtn{font-size:inherit;color:var(--ink);justify-content:center;position:relative;overflow:hidden;cursor:pointer}.filebtn input{position:absolute;inset:0;opacity:0;cursor:pointer;font-size:0}
+.filebtn:focus-within{outline:2px solid var(--accent)}
+.within td{text-align:left}.within td b,.within td span{display:block}.within .muted{font-size:11px}
+@media (max-width:860px){body[data-plain=true] .nav,body[data-plain=true] .lines{display:none}}

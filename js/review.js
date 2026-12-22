@@ -293,7 +293,7 @@ export function gameRating(recs, colors, color, elo) {
   while (i < LEVELS.length - 1 && acc > LEVELS[i][0]) i++;
   const a = LEVELS[i - 1], b = LEVELS[i], raw = a[1] + (b[1] - a[1]) * Math.max(0, Math.min(1, (acc - a[0]) / (b[0] - a[0])));
   const known = +elo > 0, est = known ? 0.5 * raw + 0.5 * +elo : raw;
-  return { rating: Math.max(100, Math.min(3300, Math.round(est / 50) * 50)), acc: Math.round(acc * 10) / 10, anchored: known };
+  return { rating: Math.max(100, Math.min(3300, Math.round(est))), acc: Math.round(acc * 10) / 10, anchored: known };
 }
 
 /* ---------- tactic themes: what kind of chance each mistake was ---------- */

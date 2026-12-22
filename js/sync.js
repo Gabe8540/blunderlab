@@ -1,5 +1,6 @@
 // Keeps Blunder Lab's data the same on every device, in a private GitHub gist that belongs to the user.
 // The gist holds state.json (puzzle progress, repertoire, settings that travel) and one rv-YYYY-MM.json per month of reviews.
+import { betterRush } from './extras.js';
 const API = 'https://api.github.com';
 export const GIST_NAME = 'Blunder Lab sync';
 
@@ -112,7 +113,9 @@ export function mergeState(a, b) {
     daily: mergeDaily(a.daily, b.daily),
     act: (() => { const out = {}; for (const src of [a.act || {}, b.act || {}]) for (const day in src) { const o = out[day] || (out[day] = {}); for (const k in src[day]) o[k] = Math.max(o[k] || 0, src[day][k]); } return out; })(),
     pasted: Object.values(pasted),
-    ac: mergeAc(a.ac, b.ac)
+    ac: mergeAc(a.ac, b.ac),
+    pos: pickMap(a.pos, b.pos, (x, y) => (x.t || 0) > (y.t || 0)), // your own positions, removals included
+    rush: betterRush(a.rush, b.rush)
   };
 }
 // The course: lessons done on any device count; each drill keeps the device that has done more of it.
