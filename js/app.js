@@ -44,7 +44,7 @@ async function loadAll() {
   S.hist = d.hist || []; S.histMonths = d.histMonths || []; S.histUser = d.histUser || ''; S.opProg = d.opProg || {};
   S.rep = d.rep || { t: 0, list: [] }; S.calib = d.calib || {}; S.endProg = d.endProg || {};
   S.trainGames = d.trainGames || []; if (d.ac) S.ac = d.ac;
-  S.pos = d.pos || {}; S.rush = d.rush || { n: 0, t: 0 };
+  S.free = d.free || null; S.pos = d.pos || {}; S.rush = d.rush || { n: 0, t: 0 };
   S.goals = d.goals || { t: 0 }; S.act = d.act || {}; if (d.daily && d.daily.list) S.daily = d.daily;
   if ((d.histV || 1) < 3) S.histMonths = []; // older records lack the opponent's name or how the game ended: read the months again once
   S.sync.token = d.syncToken || ''; S.sync.gist = d.syncGist || '';
@@ -273,6 +273,7 @@ async function openGame(meta, ply) {
 
 function shown() { // { fen, last, whiteToMove }
   if (S.puzzle && !S.line) return { fen: S.puzzle.fen || S.puzzle.p.fen, last: S.puzzle.last || null };
+  if (S.train && S.train.mode === 'free' && !S.line) { const m = freeAt(S.train); return { fen: m.fen, last: m.from ? [m.from, m.to] : null }; }
   if (S.train && S.train.mode === 'setup') return { fen: setupFen(S.train), last: null };
   if (S.train && !S.line) return { fen: S.train.blind ? '8/8/8/8/8/8/8/8 w - - 0 1' : S.train.c.fen(), last: S.train.last };
   if (S.line) { const m = S.line.step ? S.line.moves[S.line.step - 1] : null; return { fen: m ? m.fen : S.line.base, last: m ? [m.from, m.to] : null }; }
@@ -282,7 +283,7 @@ function shown() { // { fen, last, whiteToMove }
 }
 const wtm = fen => fen.split(' ')[1] === 'w';
 // no engine help while there is still something to find: an unanswered puzzle (also after a wrong try), or a training session
-const hideEngine = () => !S.line && ((!!S.puzzle && (S.puzzle.state === 'ask' || S.puzzle.state === 'wrong')) || (!!S.train && !S.train.done));
+const hideEngine = () => !S.line && ((!!S.puzzle && (S.puzzle.state === 'ask' || S.puzzle.state === 'wrong')) || (!!S.train && !S.train.done && !(S.train.mode === 'free' && S.train.help)));
 
 function storedLines(fen) { // lines the review already has for this position
   if (!S.cur || !S.cur.rv || S.line || S.puzzle || S.train) return [];
@@ -291,7 +292,7 @@ function storedLines(fen) { // lines the review already has for this position
 }
 function startLive() {
   const { fen } = shown(), token = ++liveToken;
-  if (S.train && S.train.blind && !S.line) { S.live = { fen, lines: [], over: null }; return; } // a drill's empty board: nothing to analyse
+  if (S.train && !S.line && (S.train.blind || (S.train.mode === 'free' && freeState(S.train).error && !freeState(S.train).over))) { if (live) live.stop(); S.live = { fen, lines: [], over: null }; return; } // a drill's empty board: nothing to analyse
   S.live = { fen, lines: storedLines(fen), over: R.terminalScore(fen) };
   if (!live) return;
   // Chess960: the engine needs to know, and the game's own positions carry their castling rights in a second FEN
@@ -322,8 +323,9 @@ function renderBoard() {
   const z = S.train;
   if (z && !S.line) { if (z.arrow) arrows.push({ from: z.arrow.from, to: z.arrow.to, kind: 'line' }); if (z.tried && !z.done) arrows.push({ from: z.tried.slice(0, 2), to: z.tried.slice(2, 4), kind: 'bad' }); }
   const movable = S.line ? null : S.puzzle ? (S.puzzle.state === 'ask' || S.puzzle.state === 'wrong' ? S.puzzle.p.color : null) : z ? (myTurn(z) ? z.color : null) : null;
+  const fr = z && z.mode === 'free' && !S.line ? z : null;
   const dz = z && !S.line && (z.mode === 'viz' || z.mode === 'nota' || z.mode === 'setup') ? z : null;
-  board.render({ fen: v.fen, flipped: S.flipped, last: v.last, arrows, badge, movable: dz ? (dz.kind === 'read' && dz.state === 'ask' ? dz.color : null) : movable, tap: !!(dz && dz.tap), nocoord: !!(dz && dz.nocoord), marks: dz ? dz.marks : null });
+  board.render({ fen: v.fen, flipped: S.flipped, last: v.last, arrows, badge, movable: dz ? (dz.kind === 'read' && dz.state === 'ask' ? dz.color : null) : fr ? freeMovable(fr) : movable, anymove: !!(fr && !fr.rules), tap: !!(dz && dz.tap), nocoord: !!(dz && dz.nocoord), marks: dz ? dz.marks : null });
 }
 function renderBar() {
   const v = shown(), bar = $('#bar');
@@ -352,7 +354,8 @@ function renderLines() {
     return;
   }
   el.classList.toggle('off', hideEngine() && !S.line);
-  if (hideEngine()) { el.innerHTML = '<div class="muted pad">' + (S.train ? 'Engine lines are hidden while you train. Each move gets its verdict in the panel.' : 'Engine lines are hidden until you solve it or press “Show the answer”.') + '</div>'; return; }
+  if (hideEngine()) { el.innerHTML = '<div class="muted pad">' + (S.train && S.train.mode === 'free' ? 'Engine help is off.' : S.train ? 'Engine lines are hidden while you train. Each move gets its verdict in the panel.' : 'Engine lines are hidden until you solve it or press “Show the answer”.') + '</div>'; return; }
+  if (S.train && S.train.mode === 'free' && !S.line && freeState(S.train).error && !freeState(S.train).over) { el.innerHTML = '<div class="muted pad">No engine lines: this is not a possible chess position.</div>'; return; }
   if (S.live.over) { el.innerHTML = '<div class="muted pad">' + (S.live.over.over === 'mate' ? 'Checkmate.' : 'Draw.') + '</div>'; return; }
   const lines = S.live.fen === v.fen ? S.live.lines : [];
   if (!lines.length) { el.innerHTML = '<div class="muted pad">' + (live ? 'Thinking…' : 'Open a game to see the engine’s lines.') + '</div>'; return; }
@@ -875,7 +878,7 @@ function renderPanel() {
   const p = $('#panel'), keep = p.scrollTop;
   p.innerHTML = S.tab === 'games' ? gamesHTML() : S.tab === 'review' ? reviewHTML() : S.tab === 'puzzles' ? puzzlesHTML() : S.tab === 'trainer' ? trainerHTML() : S.tab === 'settings' ? settingsHTML() : insightsHTML();
   p.scrollTop = keep;
-  const cur = p.querySelector('.mv.cur'), box = p.querySelector('.moves');
+  const cur = p.querySelector('.mv.cur,.fmv.cur'), box = p.querySelector('.moves');
   if (cur && box && box.scrollHeight > box.clientHeight + 2) { const a = cur.offsetTop - box.offsetTop; if (a < box.scrollTop || a > box.scrollTop + box.clientHeight - 30) box.scrollTop = a - box.clientHeight / 2; }
   else if (cur) { // keep the current move in view by scrolling the panel only, never the page
     const a = cur.getBoundingClientRect(), b = p.getBoundingClientRect();
@@ -971,10 +974,7 @@ async function oppMove(z) {
     else if (z.opt.strong) r = await live.analyse(z.c.fen(), { depth: 14, multipv: 1, movetime: 900 });
     else {
       const elo = z.opt.bot ? z.opt.bot.elo : myElo();
-      // far below Stockfish's weakest setting, an occasional careless move stands in for the errors a player of that rating makes
-      const loose = z.opt.bot && elo < 1100 && Math.random() < Math.min(0.2, (1100 - elo) / 3000) ? z.c.moves({ verbose: true }) : [];
-      if (loose.length) { const m = loose[Math.floor(Math.random() * loose.length)]; r = { best: m.from + m.to + (m.promotion || '') }; await sleep(500); }
-      else r = await weakEngine(elo).analyse(z.c.fen(), { depth: elo >= 1320 ? 12 : Math.max(1, Math.min(6, Math.round((elo - 300) / 170))), movetime: 800 });
+      r = await botPick(elo, z.c.fen(), z.opt.bot);
     }
     if (!r.best || r.best === '(none)') return endTrain(z);
     mv = { from: r.best.slice(0, 2), to: r.best.slice(2, 4), promotion: r.best.slice(4, 5) || undefined };
@@ -1069,6 +1069,7 @@ function courseMove(z, from, to, promo) {
 }
 function trainMove(from, to) {
   const z = S.train;
+  if (z && z.mode === 'free') return freePlay(z, from, to);
   if (!z || !myTurn(z)) { renderBoard(); return; }
   const p = z.c.get(from), promo = p && p.type === 'p' && /[18]$/.test(to) ? 'q' : undefined;
   if (z.mode === 'nota') notaMove(z, from, to, promo); else if (z.mode === 'spar') sparMove(z, from, to, promo); else courseMove(z, from, to, promo);
@@ -1094,6 +1095,7 @@ function trainSessionHTML() {
   if (S.train.mode === 'drill') return drillHTML();
   if (S.train.mode === 'viz') return vizHTML();
   if (S.train.mode === 'setup') return setupHTML();
+  if (S.train.mode === 'free') return freeHTML();
   if (S.train.mode === 'nota') return notaHTML();
   const z = S.train, side = z.color === 'w' ? 'White' : 'Black', spar = z.mode === 'spar';
   const tone = !z.fb ? '' : ['best', 'good'].includes(z.fb.cls) ? 'right' : z.fb.cls === 'inaccuracy' ? 'shown' : 'wrong';
@@ -1128,8 +1130,9 @@ const openRow = (name, label, extra) => '<button class="orow2" data-open="' + es
 function trainerHTML() {
   if (S.train) return trainSessionHTML();
   const t = S.tr;
-  let h = '<div class="seg">' + [['course', 'Course'], ['opp', 'My opponents'], ['bot', 'Play a game'], ['scout', 'Scout'], ['open', 'Openings'], ['rep', 'Repertoire'], ['end', 'Endgames'], ['drill', 'Blunder check']].map(x => '<button data-act="trSub" data-v="' + x[0] + '" aria-pressed="' + (t.sub === x[0]) + '">' + x[1] + '</button>').join('') + '</div>';
+  let h = '<div class="seg">' + [['course', 'Course'], ['free', 'Free play'], ['opp', 'My opponents'], ['bot', 'Play a game'], ['scout', 'Scout'], ['open', 'Openings'], ['rep', 'Repertoire'], ['end', 'Endgames'], ['drill', 'Blunder check']].map(x => '<button data-act="trSub" data-v="' + x[0] + '" aria-pressed="' + (t.sub === x[0]) + '">' + x[1] + '</button>').join('') + '</div>';
   if (t.sub === 'course') return h + academyHTML();
+  if (t.sub === 'free') return h + freeIntroHTML();
   if (t.sub === 'bot') return h + botHTML();
   if (t.sub === 'drill') return h + drillIntroHTML();
   if (t.sub === 'scout') return h + scoutHTML();
@@ -1176,10 +1179,18 @@ function weakEngine(elo) { // Stockfish held back to about this rating
   if (!sparE) sparE = Engine.worker(ENGINE);
   if (sparElo !== elo) {
     sparElo = elo;
-    if (elo >= 1320) { sparE.option('UCI_LimitStrength', 'true'); sparE.option('UCI_Elo', Math.min(3190, elo)); }
+    if (elo === Infinity) { sparE.option('UCI_LimitStrength', 'false'); sparE.option('Skill Level', 20); }
+    else if (elo >= 1320) { sparE.option('UCI_LimitStrength', 'true'); sparE.option('UCI_Elo', Math.min(3190, elo)); }
     else { sparE.option('UCI_LimitStrength', 'false'); sparE.option('Skill Level', 0); }
   }
   return sparE;
+}
+// One move from Stockfish at about this rating. loosely: far below Stockfish's weakest setting, an occasional careless
+// move stands in for the errors a player of that rating makes.
+async function botPick(elo, fen, loosely) {
+  const loose = loosely && elo < 1100 && Math.random() < Math.min(0.2, (1100 - elo) / 3000) ? new Chess(fen).moves({ verbose: true }) : [];
+  if (loose.length) { const m = loose[Math.floor(Math.random() * loose.length)]; await sleep(500); return { best: m.from + m.to + (m.promotion || '') }; }
+  return weakEngine(elo).analyse(fen, elo === Infinity ? { depth: 18, movetime: 1500 } : { depth: elo >= 1320 ? 12 : Math.max(1, Math.min(6, Math.round((elo - 300) / 170))), movetime: 800 });
 }
 /* The bot that plays like you. Openings: your own moves from your game history, as often as you played them.
    After that: every move is scored by Stockfish, a size of error is drawn from the errors you really made in that
@@ -2028,6 +2039,80 @@ function playHere() { // take over your side from the position on the board in a
     note: mine >= 0.7 ? 'You were winning here (' + sc + '). Finish it.' : mine > 0.3 ? 'This was close to level (' + sc + '). Hold it, or do better.' : 'You were worse here (' + sc + '). See if you can save it.' } });
 }
 
+/* ---------- free play: any move, either colour, the engine answering when you want it to ---------- */
+
+/* z.list holds every position so far, z.i the one on the board. z.me: 'w', 'b', or 'both' (the engine only watches).
+   z.hold: you stepped back or forward, so the engine waits until you move or ask it to. */
+const freeAt = z => z.list[z.i];
+function freeState(z) { const m = freeAt(z); return m.st || (m.st = X.checkFen(m.fen)); } // { fen } fine to play · { over } finished · { error } not a real chess position
+const freeTurn = z => freeAt(z).fen.split(' ')[1];
+const freeMovable = z => (!z.rules ? 'any' : z.busy || freeState(z).over ? null : freeTurn(z));
+const freeElo = z => (z.lvl === 'max' ? Infinity : Math.max(400, Math.min(3000, Math.round((myElo() + (+z.lvl)) / 50) * 50)));
+function startFree(old) {
+  const z = newSession('free', 'w');
+  Object.assign(z, { list: [{ fen: new Chess().fen() }], i: 0, me: 'w', lvl: '0', rules: true, help: true, promo: 'q', hold: false, tok: 0 });
+  if (old) { Object.assign(z, old); z.list = old.list.map(m => Object.assign({}, m)); z.hold = true; }
+  S.flipped = z.me === 'b';
+  render(); freeReply(z);
+}
+function freeSave(z) { // so closing the page does not lose the board
+  S.free = { list: z.list.map(m => ({ fen: m.fen, san: m.san, c: m.c, from: m.from, to: m.to })), i: z.i, me: z.me, lvl: z.lvl, rules: z.rules, help: z.help, promo: z.promo };
+  store.set({ free: S.free });
+}
+function freeStop(z) { z.tok++; if (z.busy && sparE) sparE.stop(); z.busy = false; } // whatever the engine was about to play no longer counts
+function freePush(z, m) { z.list = z.list.slice(0, z.i + 1).concat(m); z.i++; z.msg = ''; freeSave(z); }
+function freePlay(z, from, to) {
+  const m = X.freeMove(freeAt(z).fen, from, to, z.promo, z.rules);
+  if (!m) { z.msg = z.rules ? '' : 'Kings can’t be captured.'; renderPanel(); renderBoard(); return; }
+  freeStop(z); z.hold = false; freePush(z, m); render(); freeReply(z);
+}
+async function freeReply(z, asked) { // the engine moves when it is its turn, or when you ask it to
+  const st = freeState(z), turn = freeTurn(z);
+  if (z.busy || st.error || (!asked && (z.hold || z.me === 'both' || turn === z.me))) return;
+  const tok = ++z.tok, fen = freeAt(z).fen;
+  z.busy = true; render();
+  let r = null;
+  try { r = await botPick(freeElo(z), fen, true); } catch (e) { /* no move: you can go on by hand */ }
+  if (S.train !== z || z.tok !== tok) return;
+  z.busy = false;
+  const m = r && r.best && X.freeMove(fen, r.best.slice(0, 2), r.best.slice(2, 4), r.best.slice(4, 5), true);
+  if (m) { freePush(z, m); z.hold = false; } else z.hold = true;
+  render();
+  if (m && asked) freeReply(z); // it moved for you: now it answers for its own side
+}
+function freeStep(z, i) { freeStop(z); z.i = Math.max(0, Math.min(z.list.length - 1, i)); z.hold = true; z.msg = ''; freeSave(z); render(); }
+function freeSide(z, me) { // change colour at any moment; if that makes it the engine's turn, it moves
+  freeStop(z); z.me = me; z.hold = false; z.msg = '';
+  if (me !== 'both') S.flipped = me === 'b';
+  freeSave(z); render(); freeReply(z);
+}
+function freeBack(z) { // to your own previous turn; when you play both sides, one move
+  let i = z.i - 1;
+  while (i > 0 && z.me !== 'both' && z.list[i].fen.split(' ')[1] !== z.me) i--;
+  freeStep(z, i);
+}
+function freeHTML() {
+  const z = S.train, st = freeState(z), turn = freeTurn(z), side = turn === 'w' ? 'White' : 'Black', opt = (v, cur, l) => '<option value="' + v + '"' + (String(v) === String(cur) ? ' selected' : '') + '>' + l + '</option>';
+  const mine = z.me === 'both' || turn === z.me;
+  const msg = z.msg || (st.over === 'mate' ? 'Checkmate. ' + (turn === 'w' ? 'Black' : 'White') + ' wins.' : st.over ? 'Draw.' : st.error ? 'The engine can’t read this position: ' + st.error.charAt(0).toLowerCase() + st.error.slice(1) + ' Keep moving, or go back.' :
+    z.busy ? 'The engine is thinking…' : z.hold && !mine ? side + ' to move. Move for ' + side + ' yourself, or press “Engine move”.' : side + ' to move.');
+  const elo = l => Math.max(400, Math.round((myElo() + l) / 50) * 50);
+  let h = '<div class="card pz free"><div class="lbl">Free play</div><h3 aria-live="polite">' + esc(msg) + '</h3><div class="lbl">I play</div><div class="seg three">' +
+    [['w', 'White'], ['b', 'Black'], ['both', 'Both sides']].map(x => '<button data-act="frSide" data-v="' + x[0] + '" aria-pressed="' + (z.me === x[0]) + '">' + x[1] + '</button>').join('') + '</div>' +
+    '<div class="row"><button class="btn" data-act="frEngine"' + (z.busy || st.error ? ' disabled' : '') + '>Engine move</button><button class="btn ghost" data-act="frBack"' + (z.i ? '' : ' disabled') + '>Take back</button><button class="btn ghost" data-act="frNew">New game</button></div></div>';
+  if (z.list.length > 1) h += '<div class="moves">' + z.list.slice(1).map((m, j) => { const n = z.list[j].fen.split(' ')[5]; return (m.c === 'w' ? '<span class="mn">' + n + '.</span>' : j === 0 || z.list[j].c === 'b' ? '<span class="mn">' + n + '…</span>' : '') + '<button class="fmv' + (z.i === j + 1 ? ' cur' : '') + '" data-act="frGo" data-i="' + (j + 1) + '">' + esc(m.san) + '</button>'; }).join('') + '</div>';
+  return h + '<div class="card"><div class="row"><label>Engine strength<select id="frLvl">' + opt(-200, z.lvl, 'Easier (' + elo(-200) + ')') + opt(0, z.lvl, 'My level (' + elo(0) + ')') + opt(200, z.lvl, 'Harder (' + elo(200) + ')') + opt(400, z.lvl, 'Much harder (' + elo(400) + ')') + opt('max', z.lvl, 'Full strength') + '</select></label>' +
+    '<label>Pawns become<select id="frPromo">' + [['q', 'Queen'], ['r', 'Rook'], ['b', 'Bishop'], ['n', 'Knight']].map(x => opt(x[0], z.promo, x[1])).join('') + '</select></label></div>' +
+    '<label class="chk"><input type="checkbox" id="frHelp"' + (z.help ? ' checked' : '') + '> Show the evaluation, best move and engine lines</label>' +
+    '<label class="chk"><input type="checkbox" id="frAny"' + (z.rules ? '' : ' checked') + '> Ignore the rules: move any piece to any square</label></div>' +
+    '<div class="row"><button class="link" data-act="trStop">Stop playing</button></div>';
+}
+function freeIntroHTML() {
+  const f = S.free, n = f && f.list ? f.list.length - 1 : 0;
+  return '<div class="card"><p>An open board with Stockfish. Play White, Black or both sides, and switch colour whenever you like. Take moves back, try something else, ask the engine to move for you, or turn the rules off and move any piece anywhere. Nothing here counts toward your stats.</p>' +
+    '<div class="row">' + (n > 0 ? '<button class="btn" data-act="frResume">Continue (' + n + ' move' + (n === 1 ? '' : 's') + ')</button>' : '') + '<button class="btn' + (n > 0 ? ' ghost' : '') + '" data-act="frStart">' + (n > 0 ? 'Start fresh' : 'Start') + '</button></div></div>';
+}
+
 /* ---------- backup file and updates ---------- */
 
 function backupHTML() {
@@ -2097,6 +2182,7 @@ function nav(k) {
     L.step = k === 'prev' ? Math.max(0, L.step - 1) : k === 'next' ? Math.min(L.moves.length, L.step + 1) : k === 'start' ? 0 : L.moves.length;
     moved(); return;
   }
+  if (S.train && S.train.mode === 'free') return freeStep(S.train, k === 'prev' ? S.train.i - 1 : k === 'next' ? S.train.i + 1 : k === 'start' ? 0 : S.train.list.length - 1);
   if (!S.cur || S.puzzle || S.train) return;
   go(k === 'prev' ? S.ply - 1 : k === 'next' ? S.ply + 1 : k === 'start' ? 0 : S.cur.game.plies.length);
 }
@@ -2218,6 +2304,13 @@ document.addEventListener('click', async e => {
   else if (act === 'rushStop') rushOver();
   else if (act === 'rushAgain') { const p = S.rushEnd && S.rushEnd.miss[+a.dataset.i]; if (p) startPuzzle(p, { again: true }); }
   else if (act === 'playHere') playHere();
+  else if (act === 'frStart') startFree();
+  else if (act === 'frResume') startFree(S.free);
+  else if (act === 'frSide') freeSide(S.train, a.dataset.v);
+  else if (act === 'frEngine') freeReply(S.train, true);
+  else if (act === 'frBack') freeBack(S.train);
+  else if (act === 'frGo') freeStep(S.train, +a.dataset.i);
+  else if (act === 'frNew') { const z = S.train; freeStop(z); z.list = [{ fen: new Chess().fen() }]; z.i = 0; z.hold = false; z.msg = ''; freeSave(z); render(); freeReply(z); }
   else if (act === 'suNew') startSetup();
   else if (act === 'suBrush') { S.train.brush = a.dataset.v; document.querySelectorAll('[data-act=suBrush]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === a.dataset.v))); }
   else if (act === 'suClear') { S.train.at = {}; setupPaint(S.train); }
@@ -2364,6 +2457,11 @@ document.addEventListener('change', e => {
   }
   else if (t.id === 'gres') { S.gres = t.value; S.gmore = 0; $('#glist').innerHTML = gameListHTML(); }
   else if (t.id === 'bkFile') { if (t.files[0]) backupLoad(t.files[0]); }
+  else if (/^fr(Lvl|Promo|Help|Any)$/.test(t.id) && S.train && S.train.mode === 'free') {
+    const z = S.train;
+    if (t.id === 'frLvl') z.lvl = t.value; else if (t.id === 'frPromo') z.promo = t.value; else if (t.id === 'frHelp') z.help = t.checked; else { z.rules = !t.checked; z.msg = ''; }
+    freeSave(z); render();
+  }
   else if (t.id === 'suTurn') { S.train.turn = t.value; setupPaint(S.train); }
   else if (t.id === 'suFen') { const z = S.train, r = X.checkFen(t.value); $('#suMsg').textContent = r.error || ''; if (r.fen) { z.at = X.fenToPlace(r.fen); z.rest = r.fen.split(' '); z.turn = z.rest[1]; $('#suTurn').value = z.turn; setupPaint(z); } }
   else if (t.id === 'depth') { S.settings.depth = t.value; saveSettings(); }
@@ -2404,7 +2502,7 @@ document.addEventListener('keydown', e => {
 
 (async function () {
   board = new Board($('#board'), {
-    dests: sq => { try { return new Chess(shown().fen).moves({ square: sq, verbose: true }).map(m => m.to); } catch (e) { return []; } },
+    dests: sq => { if (board.view.anymove) return Object.keys(board.sqs).filter(s => s !== sq); try { return new Chess(shown().fen).moves({ square: sq, verbose: true }).map(m => m.to); } catch (e) { return []; } },
     onMove: (from, to) => { if (S.line) return; if (S.puzzle) tryPuzzle(from, to); else if (S.train) trainMove(from, to); },
     onTap: sq => { if (S.train && S.train.tap) trainTap(sq); }
   });

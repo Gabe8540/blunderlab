@@ -45,8 +45,26 @@ export function checkFen(text) {
   }
   const king = Object.keys(at).find(s => at[s] === (side === 'w' ? 'k' : 'K'));
   if (c.isAttacked(king, side)) return { error: (side === 'w' ? 'Black' : 'White') + '’s king is in check, so it must be ' + (side === 'w' ? 'Black' : 'White') + '’s move.' };
-  if (c.isGameOver()) return { error: 'The game is already over in that position.' };
+  if (c.isGameOver()) return { error: 'The game is already over in that position.', over: c.isCheckmate() ? 'mate' : 'draw', fen };
   return { fen };
+}
+
+/* ---------- free play ---------- */
+
+// One move from a position. rules: true plays it by the rules of chess; false moves any piece to any square and hands
+// the turn to the other side. Returns { fen, san, c (who moved), from, to } or null when it can't be done.
+export function freeMove(fen, from, to, promo, rules) {
+  const at = fenToPlace(fen), p = at[from], t = at[to], f = fen.split(' ');
+  if (!p || from === to) return null;
+  const c = p === p.toUpperCase() ? 'w' : 'b', last = p.toLowerCase() === 'p' && to[1] === (c === 'w' ? '8' : '1');
+  let ch = null;
+  try { ch = new Chess(fen); } catch (e) { /* an impossible position: only a free move can leave it */ }
+  if (ch && c === f[1]) { try { const m = ch.move({ from, to, promotion: last ? promo || 'q' : undefined }); return { fen: m.after, san: m.san, c, from, to }; } catch (e) { /* not legal */ } }
+  if (rules || (t && t.toLowerCase() === 'k')) return null; // kings are never taken, so there is always a game to go on with
+  delete at[from]; at[to] = last ? (c === 'w' ? (promo || 'q').toUpperCase() : promo || 'q') : p;
+  const home = { K: ['e1', 'h1', 'K', 'R'], Q: ['e1', 'a1', 'K', 'R'], k: ['e8', 'h8', 'k', 'r'], q: ['e8', 'a8', 'k', 'r'] };
+  const rights = [...(f[2] || '')].filter(x => home[x] && at[home[x][0]] === home[x][2] && at[home[x][1]] === home[x][3]).join('') || '-';
+  return { fen: [placeToFen(at), c === 'w' ? 'b' : 'w', rights, '-', '0', String((+f[5] || 1) + (c === 'b' ? 1 : 0))].join(' '), san: (/p/i.test(p) ? '' : p.toUpperCase()) + from + '→' + to, c, from, to };
 }
 
 /* ---------- versions ---------- */

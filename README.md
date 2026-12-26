@@ -1,6 +1,6 @@
 # Blunder Lab made by Claude
 
-**Current version: 2.2.0**
+**Current version: 2.3.0**
 
 Chess game review and training for chess.com players. Runs as a Chrome extension on a computer and as a web app on iPhone, iPad or any browser.
 
@@ -39,6 +39,7 @@ Chess game review and training for chess.com players. Runs as a Chrome extension
 
 **Trainer**
 - My opponents: play your opening against the moves your real opponents played
+- Free play: an open board with Stockfish; play White, Black or both sides, switch colour at any moment, take moves back and branch off, or turn the rules off and move any piece anywhere
 - Play a game: a full game against Stockfish at your level, reviewed when it ends
 - Your double: a bot that plays like you, with your openings from your game history and mistakes as often and as big as yours from your reviewed games
 - Blunder check: quick-fire "is this move safe?" drill from your own games

@@ -9,15 +9,17 @@ export class Board {
     el.addEventListener('dragover', e => { if (this.sel) e.preventDefault(); });
     el.addEventListener('drop', e => { const s = e.target.closest('.sq'); e.preventDefault(); if (s && this.sel) this.tryMove(this.sel, s.dataset.sq); });
   }
-  // view: { fen, flipped, last: [from, to], arrows: [{ from, to, kind }], badge: { sq, cls, text }, movable: 'w' | 'b' | null }
+  // view: { fen, flipped, last: [from, to], arrows: [{ from, to, kind }], badge: { sq, cls, text }, movable: 'w' | 'b' | 'any' | null, anymove }
   // Only what changed is touched: the squares and pieces stay in place between moves, so nothing flashes on phones.
   render(view) {
+    // the engine redraws its arrow many times a second: a piece you have picked up stays picked while the position is the same
+    const was = this.view, keep = this.sel && was.fen === view.fen && was.movable === view.movable && !!was.anymove === !!view.anymove ? this.sel : null;
     this.view = view; this.sel = null;
     const rows = view.fen.split(' ')[0].split('/'), at = {};
     rows.forEach((row, r) => { let f = 0; for (const ch of row) { if (/\d/.test(ch)) f += +ch; else { at[FILES[f] + (8 - r)] = ch; f++; } } });
     this.at = at;
     if (!this.sqs || this.flip !== !!view.flipped) this.build(!!view.flipped);
-    this.el.classList.toggle('nocoord', !!view.nocoord); this.el.classList.toggle('tapping', !!view.tap);
+    this.el.classList.toggle('nocoord', !!view.nocoord); this.el.classList.toggle('tapping', !!view.tap); this.el.classList.toggle('anymove', !!view.anymove);
     for (const sq in this.sqs) {
       const el = this.sqs[sq], p = at[sq], f = FILES.indexOf(sq[0]), r = +sq[1];
       const cls = 'sq ' + ((f + r) % 2 ? 'dark' : 'light') + (view.last && view.last.includes(sq) ? ' last' : '') + (view.marks && view.marks[sq] ? ' mk-' + view.marks[sq] : '');
@@ -44,6 +46,7 @@ export class Board {
     const lines = (view.arrows || []).map(a => { const p = c(a.from), q = c(a.to), dx = q[0] - p[0], dy = q[1] - p[1], len = Math.hypot(dx, dy) || 1, k = (len - 0.32) / len;
       return '<line class="arrow a-' + a.kind + '" x1="' + p[0] + '" y1="' + p[1] + '" x2="' + (p[0] + dx * k) + '" y2="' + (p[1] + dy * k) + '" marker-end="url(#ah-' + a.kind + ')"/>'; }).join('');
     if (this.arrowG.dataset.k !== lines) { this.arrowG.innerHTML = lines; this.arrowG.dataset.k = lines; }
+    if (keep) this.pick(keep);
   }
   build(flipped) {
     this.flip = flipped; this.sqs = {};
@@ -57,7 +60,7 @@ export class Board {
     this.el.querySelectorAll('.sq').forEach(s => { this.sqs[s.dataset.sq] = s; });
     this.arrowG = this.el.querySelector('svg.arrows g');
   }
-  canPick(sq) { const p = this.at[sq], m = this.view.movable; return !!p && !!m && (p === p.toUpperCase() ? 'w' : 'b') === m; }
+  canPick(sq) { const p = this.at[sq], m = this.view.movable; return !!p && !!m && (m === 'any' || (p === p.toUpperCase() ? 'w' : 'b') === m); } // 'any': free play, both sides' pieces
   pick(sq) {
     this.sel = sq;
     const dests = this.opts.dests ? this.opts.dests(sq) : [];

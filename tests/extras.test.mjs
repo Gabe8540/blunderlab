@@ -1,7 +1,7 @@
 // Run with: node --test tests/*.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { rushPool, betterRush, placeToFen, fenToPlace, checkFen, newer, makeBackup, readBackup, within } from '../js/extras.js';
+import { rushPool, betterRush, placeToFen, fenToPlace, checkFen, newer, freeMove, makeBackup, readBackup, within } from '../js/extras.js';
 import { mergeState, same } from '../js/sync.js';
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
@@ -64,4 +64,26 @@ test('positions and the best rush sync, removals included', () => {
 });
 test('the tracker counts what lands inside each limit', () => {
   assert.deepEqual(within([0.05, 0.1, 0.9, 4], [0.1, 1, 5]).map(x => x.n), [2, 3, 4]);
+});
+
+test('free play: legal moves by the rules, including promotion choice and castling', () => {
+  const m = freeMove(START, 'e2', 'e4', 'q', true);
+  assert.equal(m.san, 'e4'); assert.equal(m.c, 'w'); assert.equal(m.fen.split(' ')[1], 'b');
+  assert.equal(freeMove(START, 'e2', 'e5', 'q', true), null);
+  assert.equal(freeMove(START, 'e7', 'e5', 'q', true), null); // not Black's turn
+  assert.equal(freeMove('4k3/P7/8/8/8/8/8/4K3 w - - 0 1', 'a7', 'a8', 'n', true).san, 'a8=N');
+  assert.equal(freeMove('4k3/8/8/8/8/8/8/4K2R w K - 0 1', 'e1', 'g1', 'q', true).san, 'O-O');
+});
+test('free play with the rules off: any piece anywhere, but kings stay on the board', () => {
+  const m = freeMove(START, 'a1', 'd5', 'q', false);
+  assert.equal(m.san, 'Ra1→d5'); assert.equal(m.fen.split(' ')[1], 'b'); assert.equal(m.fen.split(' ')[2], 'Kkq');
+  assert.ok(checkFen(m.fen).fen);
+  assert.equal(freeMove(START, 'e7', 'e4', 'q', false).fen.split(' ')[1], 'w'); // out of turn: the other side is next
+  assert.equal(freeMove(START, 'd1', 'e8', 'q', false), null);
+  assert.equal(freeMove(START, 'e4', 'e5', 'q', false), null); // empty square
+  assert.equal(freeMove(START, 'e2', 'e4', 'q', false).san, 'e4'); // a legal move is still written normally
+  const bad = freeMove('4k3/8/8/8/8/8/8/K6R w - - 0 1', 'h1', 'h8', 'q', false); // legal check
+  assert.equal(bad.san, 'Rh8+');
+  assert.match(checkFen(freeMove(bad.fen, 'a1', 'a2', 'q', false).fen).over || 'none', /none/);
+  assert.equal(checkFen('k7/2Q5/1K6/8/8/8/8/8 b - - 0 1').over, 'draw');
 });

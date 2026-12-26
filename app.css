@@ -360,7 +360,7 @@ details.card:not([open])>summary{margin:-2px 0}
 /* review: the moves as a flowing list */
 .moves{display:flex;flex-wrap:wrap;align-items:center;gap:2px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:8px 10px;margin-bottom:10px;box-shadow:var(--shadow);font-size:14.5px}
 .moves .mn{padding:4px 2px 4px 6px;font-size:12.5px}
-.moves .mv{padding:4px 7px}
+.moves .mv,.moves .fmv{padding:4px 7px}
 .moves .mv:hover{background:var(--surface2)}
 .moves .mv .badge{min-width:16px;height:16px;font-size:10px}
 .comment{min-height:0}
@@ -384,7 +384,7 @@ details.card:not([open])>summary{margin:-2px 0}
   .card.top .acts .btn{flex:1 1 auto}
   .lines{height:104px}
 }
-@media (pointer:coarse){.moves .mv{padding:7px 8px}}
+@media (pointer:coarse){.moves .mv,.moves .fmv{padding:7px 8px}}
 
 /* course drills */
 .board.nocoord .rank,.board.nocoord .file{display:none}
@@ -425,3 +425,6 @@ details.card:not([open])>summary{margin:-2px 0}
 .filebtn:focus-within{outline:2px solid var(--accent)}
 .within td{text-align:left}.within td b,.within td span{display:block}.within .muted{font-size:11px}
 @media (max-width:860px){body[data-plain=true] .nav,body[data-plain=true] .lines{display:none}}
+.moves .fmv{border:0;background:none;border-radius:6px;font-weight:600}.moves .fmv:hover{background:var(--surface2)}.moves .fmv.cur{background:var(--accent);color:var(--accent-ink)}
+.board.anymove .sq.dest::after{display:none}
+.seg.three{margin:4px 0 10px;padding:0;gap:6px}.seg.three button{flex:1}
